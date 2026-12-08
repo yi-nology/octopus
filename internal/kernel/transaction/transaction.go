@@ -13,6 +13,6 @@ func WithTx(ctx context.Context, tx any) context.Context {
 }
 
 func TxFrom(ctx context.Context) (any, bool) {
-	v, ok := ctx.Value(txKey{}).(any)
-	return v, ok
+	v := ctx.Value(txKey{})
+	return v, v != nil
 }

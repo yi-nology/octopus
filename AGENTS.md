@@ -1,0 +1,91 @@
+# AGENTS.md (octopus-v2)
+
+## Project
+
+Greenfield rewrite of octopus: messaging templates + delivery orchestration.
+Go 1.26.12, Hertz, GORM (MySQL 8 / SQLite), oekit infrastructure, wazero WASM
+bot plugins.
+
+V1 (`/Users/zhangyi/my_project/octopus`) remains the feature reference. This
+repo intentionally has no data migration from v1.
+
+## Commands
+
+```bash
+make build          # bin/octopusd + bin/octopus-migrate
+make bots           # build plugins/bots/{webhook,feishu_bot,telegram,onebot}.wasm
+make run            # bots + migrate + serve :8080 (SQLite)
+make test           # go test ./...
+make test-race      # go test -race ./...
+make lint           # vet + staticcheck + govulncheck
+```
+
+`octopus-migrate` is the only migration entrypoint; `octopusd` never
+auto-migrates.
+
+## Layout
+
+```
+cmd/octopusd             composition root
+cmd/octopus-migrate      gormigrate runner
+internal/kernel          errors / ids / clock / pagination / transaction
+internal/platform        config / database / httpserver / auth
+internal/modules/channel    domain/app/port/adapter/transport (vertical slice)
+internal/modules/template   domain/app/port/adapter/transport
+internal/modules/delivery   domain/app/port/adapter/transport + outbox worker
+pkg/botplugin            manifest/message/ABI types
+pkg/botplugin/wasm       wazero host: loader, pool, ABI, HTTP imports, guard
+sdk/go/botplugin         plugin-side SDK; exports the ABI
+bots/<name>              bot main packages (init -> Serve)
+tests/e2e                cross-module + WASM E2E
+api/openapi              HTTP contract
+```
+
+Dependency rule: modules only import another module's `port`; `platform` never
+imports `modules`; bot plugins never import `internal/...`.
+
+## HTTP / auth
+
+- `/api/v1/*` envelope `{"data":...,"error":...,"request_id":"..."}`.
+- IDs in paths are ULIDs (`public_id`), never internal BIGINT.
+- Identity comes from gateway headers `X-Auth-User-Id` / `X-Auth-Username` /
+  `X-Auth-Role-Ids`; `auth.dev_user_id` is local-only. Missing identity (and no
+  dev user) -> 401.
+- `/healthz`, `/readyz`, `/metrics` skip identity.
+- Non-admin scope is `owner_id`; admin is `auth.admin_role_ids`.
+
+## Data / delivery invariants
+
+- `channels` + `channel_credentials`: secrets split by manifest
+  `secret_fields`, encrypted with `pkg/secretx`; API always masks `******`.
+- `send_jobs`: `pending -> processing -> succeeded/failed`; CAS claim; stale
+  `processing` requeued; `(channel_id, idempotency_key)` unique.
+- `send_attempts`: one row per attempt; excerpt capped 2048.
+- Retry only network / 429 / 5xx; 4xx and bot business rejection terminal.
+- `send_jobs.next_attempt_at` + retry policy; no in-process scheduler.
+
+## WASM bot contract
+
+Guest exports: `bot_manifest`, `bot_validate`, `bot_send`, `bot_alloc`,
+`bot_free`; reactor `_initialize` called by host. Host imports module `octopus`:
+`http_request`, `http_response_len`, `http_response_read`,
+`http_response_close`, `log`, `now_ms`. Pointer/length is
+`(ptr<<32)|len`.
+
+- `Serve(bot)` must be called from plugin `init()` (runs during `_initialize`).
+- Host: compile once, instance pool (default 4), 512 memory pages, 30s call
+  timeout, 8MiB response cap; timeout/crash destroys and refills the instance.
+- Load is fail-fast: bad module, bad manifest, duplicate name -> startup error.
+- Host HTTP only http/https; `allow_loopback` requires manifest
+  `network: ["loopback"]`; private/link-local/unspecified always denied;
+  redirects re-checked, max 3.
+- Plugins are built-in/trusted in P0. Third-party plugins need allowlist +
+  signature + manifest audit before opening.
+
+## Conventions
+
+- oekit first; no bare `go func` (use `oekit/concurrency/async`).
+- Constructor injection; no global service locators.
+- New channel type = bot manifest + WASM plugin, not a core switch.
+- Generated files / `kitex_gen` are never hand-edited.
+- Secrets never committed; production key via `OCTOPUS_ENCRYPTION_KEY`.

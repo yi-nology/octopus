@@ -102,3 +102,16 @@ func TestManifestJSONRoundTrip(t *testing.T) {
 	require.Contains(t, string(raw), `"api_version":"botplugin/v1"`)
 	require.Nil(t, m.SecretFields)
 }
+
+func TestHostRejectsLoopbackWithoutCapability(t *testing.T) {
+	dir := t.TempDir()
+	testkit.BuildWASM(t, "./tests/fixtures/echopublic", filepath.Join(dir, "echopublic.wasm"))
+	h, err := New(context.Background(), dir, Options{MaxInstances: 1, CallTimeout: 5 * time.Second})
+	require.NoError(t, err)
+	defer h.Close(context.Background())
+
+	_, err = h.Send(context.Background(), "echopublic", map[string]any{"url": "http://127.0.0.1:1/x"},
+		botplugin.Message{Content: "denied"})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "upstream_error")
+}

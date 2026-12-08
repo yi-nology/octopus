@@ -40,6 +40,24 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: build bots
+        run: bash script/build_bots.sh
+      - name: verify four plugins
+        run: test "$(ls plugins/bots/*.wasm | wc -l)" -eq 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bots
+          path: plugins/bots/*.wasm
+
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10

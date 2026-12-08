@@ -15,7 +15,7 @@ lint:
 	staticcheck ./...
 	govulncheck ./...
 
-run: build
+run: bots build
 	mkdir -p data
 	./bin/octopus-migrate -config etc/config-local.yaml
 	./bin/octopusd -config etc/config-local.yaml

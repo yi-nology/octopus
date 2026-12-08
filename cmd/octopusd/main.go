@@ -15,13 +15,13 @@ import (
 
 	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
 	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	channelcatalog "github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/catalog"
 	channelmysql "github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/mysql"
 	channelsecretx "github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/secretx"
+	channelwasm "github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/wasm"
 	channelapp "github.com/yi-nology/octopus-v2/internal/modules/channel/app"
 	channelhttp "github.com/yi-nology/octopus-v2/internal/modules/channel/transport/http"
 	deliverymysql "github.com/yi-nology/octopus-v2/internal/modules/delivery/adapter/mysql"
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/adapter/notifier"
+	deliverywasm "github.com/yi-nology/octopus-v2/internal/modules/delivery/adapter/wasm"
 	"github.com/yi-nology/octopus-v2/internal/modules/delivery/adapter/worker"
 	deliveryapp "github.com/yi-nology/octopus-v2/internal/modules/delivery/app"
 	"github.com/yi-nology/octopus-v2/internal/modules/delivery/domain"
@@ -33,6 +33,7 @@ import (
 	"github.com/yi-nology/octopus-v2/internal/platform/config"
 	"github.com/yi-nology/octopus-v2/internal/platform/database"
 	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
+	botwasm "github.com/yi-nology/octopus-v2/pkg/botplugin/wasm"
 )
 
 func main() {
@@ -64,11 +65,22 @@ func main() {
 	channelRepo := channelmysql.NewRepository(db)
 	templateRepo := templatemysql.NewRepository(db)
 	deliveryRepo := deliverymysql.NewRepository(db)
-	catalog := channelcatalog.NewStatic()
+
+	botHost, err := botwasm.New(context.Background(), cfg.Bots.Dir, botwasm.Options{
+		MaxInstances: cfg.Bots.MaxInstances,
+		MemoryPages:  cfg.Bots.MemoryPages,
+		CallTimeout:  cfg.Bots.CallTimeout,
+	})
+	if err != nil {
+		slog.Error("load bot plugins", "error", err)
+		os.Exit(1)
+	}
+	defer botHost.Close(context.Background())
+	catalog := channelwasm.NewCatalog(botHost)
 
 	channelApp := channelapp.New(channelRepo, cipher, catalog, id.NewULID(), clock.System{})
 	templateApp := templateapp.New(templateRepo, id.NewULID(), clock.System{})
-	notif := notifier.NewNoop()
+	notif := deliverywasm.NewNotifier(botHost)
 	deliveryApp := deliveryapp.New(deliveryRepo, deliveryRepo, channelApp, templateApp, notif,
 		id.NewULID(), clock.System{}, domain.RetryPolicy{
 			MaxAttempts: cfg.Outbox.MaxAttempts, Base: time.Second, Max: 5 * time.Minute,
@@ -86,6 +98,10 @@ func main() {
 		httpserver.OK(c, map[string]string{"status": "ok"})
 	})
 	h.GET("/readyz", func(ctx context.Context, c *app.RequestContext) {
+		if len(catalog.List()) == 0 {
+			c.JSON(503, map[string]any{"data": nil, "error": map[string]string{"code": "not_ready", "message": "no bot plugins loaded"}})
+			return
+		}
 		if err := sqlDB.PingContext(ctx); err != nil {
 			c.JSON(503, map[string]any{"data": nil, "error": map[string]string{"code": "not_ready", "message": err.Error()}})
 			return

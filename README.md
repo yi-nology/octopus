@@ -5,17 +5,17 @@
 ## 当前状态
 
 - **Plan 1（已落地）**：config / SQLite+MySQL / HTTP 包络 / X-Auth-* 身份 / channel / template / delivery outbox / OpenAPI / E2E。
-- **Plan 2（进行中）**：WASM bot runtime（wazero）+ Go SDK + `webhook` / `feishu_bot` / `telegram` / `onebot` 四个插件。落地后 `internal/modules/channel/adapter/catalog` 的静态 catalog 与 `delivery/adapter/notifier` 的 noop 会被替换。
+- **Plan 2（已落地）**：WASM bot runtime（wazero）+ Go SDK + `webhook` / `feishu_bot` / `telegram` / `onebot` 四个插件；生产路径已从静态 catalog / noop notifier 切到 WASM host。
 
 ## 5 分钟跑通（本地，SQLite）
 
 ```bash
-make migrate      # 建表（octopus-migrate 是唯一迁移入口）
-make run          # :8080
+make bots         # 构建 4 个 plugins/bots/*.wasm（约 6.6MB/个）
+make run          # migrate + :8080；run 自动依赖 bots
 ```
 
 ```bash
-curl -s localhost:8080/api/v1/bots
+curl -s localhost:8080/api/v1/bots | jq
 ```
 
 本地 `etc/config-local.yaml` 配了 `auth.dev_user_id: "dev-user"`，不带 `X-Auth-*` 头时按该用户调试；生产必须由 zeus 网关注入 `X-Auth-User-Id`，未注入返回 401。
@@ -39,6 +39,30 @@ curl -s localhost:8080/api/v1/bots
 | POST | `/api/v1/sends` | 入队发送，202 |
 | GET | `/api/v1/sends/{id}` | job + attempts |
 | GET | `/healthz`、`/readyz`、`/metrics` | 存活 / 就绪 / Prometheus |
+
+## Bot 插件（WASM）
+
+bot 从第一天就是插件：主二进制不包含任何具体通道代码。
+
+| Bot | Config | 能力 |
+|---|---|---|
+| `webhook` | `url`, `headers`(json), `secret`(password) | public |
+| `feishu_bot` | `webhook_url`, `sign_secret`(password) | public |
+| `telegram` | `bot_token`(password), `chat_id` | public |
+| `onebot` | `api_base`, `access_token`(password), `target_type`, `target_id` | public, loopback |
+
+- 插件 ABI：`bot_manifest` / `bot_validate` / `bot_send` / `bot_alloc` / `bot_free`，JSON over linear memory。
+- host imports：`http_request` / `http_response_len` / `http_response_read` / `http_response_close` / `log` / `now_ms`。
+- 沙箱：wazero、无 fs/env/socket、512 pages 内存上限、30s 调用超时、8MiB 响应上限、实例池（默认 4）。
+- `allow_loopback` 仅对 manifest `network` 含 `loopback` 的插件生效；私网/链路本地/未指定地址一律拒绝。
+- 插件源码在 `bots/<name>/main.go`，SDK 在 `sdk/go/botplugin`，host 在 `pkg/botplugin/wasm`。
+
+构建：
+
+```bash
+bash script/build_bots.sh
+# 或 make bots
+```
 
 ## 发送链路
 

@@ -115,7 +115,16 @@ type validateResult struct {
 	Error *botplugin.PluginError `json:"error"`
 }
 
-func (h *Host) Validate(ctx context.Context, name string, cfg map[string]any) error {
+func (h *Host) Validate(ctx context.Context, name string, cfg map[string]any) (err error) {
+	start := time.Now()
+	defer func() {
+		status := "success"
+		if err != nil {
+			status = "error"
+		}
+		botCalls.WithLabelValues(name, "validate", status).Inc()
+		botDuration.WithLabelValues(name, "validate").Observe(time.Since(start).Seconds())
+	}()
 	p, ok := h.plugins[name]
 	if !ok {
 		return fmt.Errorf("unknown bot %q", name)
@@ -146,7 +155,16 @@ func (h *Host) Validate(ctx context.Context, name string, cfg map[string]any) er
 	return nil
 }
 
-func (h *Host) Send(ctx context.Context, name string, cfg map[string]any, msg botplugin.Message) (botplugin.SendResult, error) {
+func (h *Host) Send(ctx context.Context, name string, cfg map[string]any, msg botplugin.Message) (res botplugin.SendResult, err error) {
+	start := time.Now()
+	defer func() {
+		status := "success"
+		if err != nil {
+			status = "error"
+		}
+		botCalls.WithLabelValues(name, "send", status).Inc()
+		botDuration.WithLabelValues(name, "send").Observe(time.Since(start).Seconds())
+	}()
 	p, ok := h.plugins[name]
 	if !ok {
 		return botplugin.SendResult{}, fmt.Errorf("unknown bot %q", name)
@@ -170,12 +188,12 @@ func (h *Host) Send(ctx context.Context, name string, cfg map[string]any, msg bo
 		bad = true
 		return botplugin.SendResult{}, err
 	}
-	out := botplugin.SendResult{
+	res = botplugin.SendResult{
 		StatusCode: resp.StatusCode, Body: resp.Body,
 		RetryAfter: time.Duration(resp.RetryAfterMS) * time.Millisecond,
 	}
 	if resp.Error != nil {
-		return out, &CallError{Code: resp.Error.Code, Message: resp.Error.Message}
+		return res, &CallError{Code: resp.Error.Code, Message: resp.Error.Message}
 	}
-	return out, nil
+	return res, nil
 }
