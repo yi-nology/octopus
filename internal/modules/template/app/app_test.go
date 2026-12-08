@@ -15,8 +15,8 @@ import (
 
 type fakeRepo struct{ tpl *domain.Template }
 
-func (f *fakeRepo) Create(_ context.Context, t *domain.Template) error { f.tpl = t; return nil }
-func (f *fakeRepo) Update(_ context.Context, t *domain.Template) error { f.tpl = t; return nil }
+func (f *fakeRepo) Create(_ context.Context, t *domain.Template) error        { f.tpl = t; return nil }
+func (f *fakeRepo) Update(_ context.Context, t *domain.Template) error        { f.tpl = t; return nil }
 func (f *fakeRepo) GetByID(context.Context, uint64) (*domain.Template, error) { return f.tpl, nil }
 func (f *fakeRepo) GetByPublicID(_ context.Context, ownerID, _ string) (*domain.Template, error) {
 	if f.tpl == nil || (ownerID != "" && f.tpl.OwnerID != ownerID) {

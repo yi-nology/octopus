@@ -1,0 +1,405 @@
+openapi: 3.0.3
+info:
+  title: octopus-v2 API
+  version: 0.1.0
+  description: |
+    octopus-v2 messaging core. All responses use the envelope
+    `{data,error,request_id}`. Resource ids are ULIDs (`public_id`), never
+    internal BIGINTs.
+servers:
+  - url: /api/v1
+    description: local
+security:
+  - bearerAuth: []
+paths:
+  /bots:
+    get:
+      summary: List loaded bot manifests
+      responses:
+        "200":
+          description: Manifest list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/Manifest" }
+  /channels:
+    get:
+      summary: List channels
+      parameters:
+        - { name: type, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, default: 20, maximum: 200 } }
+      responses:
+        "200":
+          description: Channel page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: "#/components/schemas/Page"
+                          - type: object
+                            properties:
+                              items:
+                                type: array
+                                items: { $ref: "#/components/schemas/Channel" }
+    post:
+      summary: Create channel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChannelInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Channel" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /channels/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      summary: Get channel
+      responses:
+        "200":
+          description: Channel
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Channel" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      summary: Update channel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChannelInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Channel" }
+    delete:
+      summary: Archive channel
+      responses:
+        "200":
+          description: Archived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+  /channels/{id}/test:
+    post:
+      summary: Validate channel config via bot_validate (does not send)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Valid
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          valid: { type: boolean }
+  /templates:
+    get:
+      summary: List templates
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, default: 20, maximum: 200 } }
+      responses:
+        "200":
+          description: Template page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: "#/components/schemas/Page"
+                          - type: object
+                            properties:
+                              items:
+                                type: array
+                                items: { $ref: "#/components/schemas/Template" }
+    post:
+      summary: Create template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TemplateInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Template" }
+  /templates/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      summary: Get template
+      responses:
+        "200":
+          description: Template
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Template" }
+    patch:
+      summary: Update template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TemplateInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Template" }
+    delete:
+      summary: Archive template
+      responses:
+        "200":
+          description: Archived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+  /sends:
+    post:
+      summary: Enqueue a send job (202)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SendInput" }
+      responses:
+        "202":
+          description: Enqueued
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/SendJob" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /sends/{id}:
+    get:
+      summary: Get send job and attempts
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Job detail
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: "#/components/schemas/SendJob"
+                          - type: object
+                            properties:
+                              attempts:
+                                type: array
+                                items: { $ref: "#/components/schemas/Attempt" }
+        "404": { $ref: "#/components/responses/NotFound" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    Conflict:
+      description: Conflict
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+  schemas:
+    Envelope:
+      type: object
+      required: [data, error, request_id]
+      properties:
+        data: {}
+        error:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ErrorBody"
+        request_id:
+          type: string
+    ErrorBody:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        details:
+          type: object
+          additionalProperties: true
+    Page:
+      type: object
+      properties:
+        pagination:
+          type: object
+          properties:
+            page: { type: integer }
+            page_size: { type: integer }
+            total: { type: integer, format: int64 }
+    Manifest:
+      type: object
+      properties:
+        api_version: { type: string }
+        abi_version: { type: integer }
+        name: { type: string }
+        display_name: { type: string }
+        version: { type: string }
+        description: { type: string }
+        capabilities:
+          type: object
+          additionalProperties: true
+        config:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        secret_fields:
+          type: array
+          items: { type: string }
+    ChannelInput:
+      type: object
+      required: [name, type, config]
+      properties:
+        name: { type: string }
+        type: { type: string }
+        config:
+          type: object
+          additionalProperties: true
+    Channel:
+      allOf:
+        - $ref: "#/components/schemas/ChannelInput"
+        - type: object
+          properties:
+            id: { type: string }
+            status: { type: string }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+    TemplateInput:
+      type: object
+      required: [name, content]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        content: { type: string }
+        variables:
+          type: array
+          items: { type: string }
+    Template:
+      allOf:
+        - $ref: "#/components/schemas/TemplateInput"
+        - type: object
+          properties:
+            id: { type: string }
+            status: { type: string }
+            version: { type: integer }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+    SendInput:
+      type: object
+      required: [channel_id, template_id]
+      properties:
+        channel_id: { type: string }
+        template_id: { type: string }
+        variables:
+          type: object
+          additionalProperties: true
+        idempotency_key: { type: string }
+    SendJob:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [pending, processing, succeeded, failed, canceled] }
+        attempt_count: { type: integer }
+        last_error_code: { type: string }
+        last_error_message: { type: string }
+        created_at: { type: string, format: date-time }
+    Attempt:
+      type: object
+      properties:
+        attempt_no: { type: integer }
+        status: { type: string, enum: [success, failed] }
+        http_status: { type: integer, nullable: true }
+        duration_ms: { type: integer }
+        error_code: { type: string }
+        response_excerpt: { type: string }

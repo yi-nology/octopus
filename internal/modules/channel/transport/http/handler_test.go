@@ -9,6 +9,8 @@ import (
 	"github.com/cloudwego/hertz/pkg/common/ut"
 	"github.com/stretchr/testify/require"
 
+	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
+	"github.com/yi-nology/octopus-v2/internal/kernel/id"
 	"github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/catalog"
 	"github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/mysql"
 	channelapp "github.com/yi-nology/octopus-v2/internal/modules/channel/app"
@@ -17,13 +19,13 @@ import (
 	"github.com/yi-nology/octopus-v2/internal/platform/database"
 	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
 	"github.com/yi-nology/octopus-v2/internal/testkit"
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
 )
 
 type testCipher struct{}
 
-func (testCipher) Encrypt(p []byte) ([]byte, string, error) { return append([]byte("enc:"), p...), "v1", nil }
+func (testCipher) Encrypt(p []byte) ([]byte, string, error) {
+	return append([]byte("enc:"), p...), "v1", nil
+}
 func (testCipher) Decrypt(c []byte, _ string) ([]byte, error) { return c[4:], nil }
 
 func newTestHandler(t *testing.T) *server.Hertz {

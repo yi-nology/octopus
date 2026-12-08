@@ -11,15 +11,15 @@ const (
 )
 
 type Channel struct {
-	ID                   uint64
-	PublicID             string
-	OwnerID              string
-	Name                 string
-	Type                 string
-	Status               Status
-	Config               map[string]any
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
+	ID        uint64
+	PublicID  string
+	OwnerID   string
+	Name      string
+	Type      string
+	Status    Status
+	Config    map[string]any
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type Credential struct {

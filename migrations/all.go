@@ -1,0 +1,17 @@
+package migrations
+
+import (
+	"github.com/go-gormigrate/gormigrate/v2"
+
+	channelmysql "github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/mysql"
+	deliverymysql "github.com/yi-nology/octopus-v2/internal/modules/delivery/adapter/mysql"
+	templatemysql "github.com/yi-nology/octopus-v2/internal/modules/template/adapter/mysql"
+)
+
+func All() []*gormigrate.Migration {
+	var out []*gormigrate.Migration
+	out = append(out, channelmysql.Migrations()...)
+	out = append(out, templatemysql.Migrations()...)
+	out = append(out, deliverymysql.Migrations()...)
+	return out
+}

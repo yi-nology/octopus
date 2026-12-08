@@ -1,0 +1,65 @@
+package http
+
+import (
+	"context"
+
+	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/cloudwego/hertz/pkg/app/server"
+
+	"github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	deliveryapp "github.com/yi-nology/octopus-v2/internal/modules/delivery/app"
+	"github.com/yi-nology/octopus-v2/internal/platform/auth"
+	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
+)
+
+type Handler struct {
+	app *deliveryapp.App
+}
+
+func New(a *deliveryapp.App) *Handler { return &Handler{app: a} }
+
+func (h *Handler) Register(r *server.Hertz) {
+	r.POST("/api/v1/sends", h.enqueue)
+	r.GET("/api/v1/sends/:id", h.get)
+}
+
+type enqueueRequest struct {
+	ChannelID      string         `json:"channel_id"`
+	TemplateID     string         `json:"template_id"`
+	Variables      map[string]any `json:"variables"`
+	IdempotencyKey string         `json:"idempotency_key"`
+}
+
+func (h *Handler) enqueue(ctx context.Context, c *app.RequestContext) {
+	var req enqueueRequest
+	if err := c.BindJSON(&req); err != nil {
+		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
+		return
+	}
+	dto, err := h.app.Enqueue(ctx, deliveryapp.EnqueueCommand{
+		OwnerID: auth.From(c).UserID, ChannelID: req.ChannelID, TemplateID: req.TemplateID,
+		Variables: req.Variables, IdempotencyKey: req.IdempotencyKey,
+	})
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.Accepted(c, dto)
+}
+
+func (h *Handler) get(ctx context.Context, c *app.RequestContext) {
+	detail, err := h.app.Get(ctx, ownerFor(c), c.Param("id"))
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, detail)
+}
+
+func ownerFor(c *app.RequestContext) string {
+	id := auth.From(c)
+	if id.IsAdmin {
+		return ""
+	}
+	return id.UserID
+}

@@ -39,14 +39,14 @@ type BotCatalog interface {
 }
 
 type Snapshot struct {
-	ID       uint64
-	PublicID string
-	OwnerID  string
-	Name     string
-	Type     string
-	Status   string
-	Config   map[string]any
-	Secret   map[string]any
+	ID        uint64
+	PublicID  string
+	OwnerID   string
+	Name      string
+	Type      string
+	Status    string
+	Config    map[string]any
+	Secret    map[string]any
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

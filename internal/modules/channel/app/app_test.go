@@ -45,7 +45,9 @@ func (f *fakeRepo) Archive(_ context.Context, _, _ string) error {
 	f.ch.Status = domain.StatusArchived
 	return nil
 }
-func (f *fakeRepo) GetCredential(context.Context, uint64) (*domain.Credential, error) { return f.cred, nil }
+func (f *fakeRepo) GetCredential(context.Context, uint64) (*domain.Credential, error) {
+	return f.cred, nil
+}
 
 type fakeCipher struct{}
 

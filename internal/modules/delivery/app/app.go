@@ -141,7 +141,7 @@ func (a *App) Get(ctx context.Context, ownerID, publicID string) (*JobDetailDTO,
 	if err != nil {
 		return nil, err
 	}
-	detail := &JobDetailDTO{JobDTO: *toJobDTO(j)}
+	detail := &JobDetailDTO{JobDTO: *toJobDTO(j), Attempts: []AttemptDTO{}}
 	for _, at := range attempts {
 		detail.Attempts = append(detail.Attempts, toAttemptDTO(at))
 	}
