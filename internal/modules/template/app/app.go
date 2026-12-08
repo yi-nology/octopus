@@ -1,0 +1,157 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"text/template"
+	"time"
+
+	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
+	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	"github.com/yi-nology/octopus-v2/internal/kernel/id"
+	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
+	"github.com/yi-nology/octopus-v2/internal/modules/template/domain"
+	"github.com/yi-nology/octopus-v2/internal/modules/template/port"
+)
+
+type CreateTemplateCommand struct {
+	OwnerID     string
+	Name        string
+	Description string
+	Content     string
+	Variables   []string
+}
+
+type UpdateTemplateCommand struct {
+	OwnerID     string
+	PublicID    string
+	Name        string
+	Description string
+	Content     string
+	Variables   []string
+}
+
+type TemplateDTO struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Content     string    `json:"content"`
+	Variables   []string  `json:"variables"`
+	Status      string    `json:"status"`
+	Version     int       `json:"version"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type App struct {
+	repo  port.Repository
+	ids   id.Generator
+	clock clock.Clock
+}
+
+func New(repo port.Repository, ids id.Generator, clk clock.Clock) *App {
+	return &App{repo: repo, ids: ids, clock: clk}
+}
+
+func (a *App) CreateTemplate(ctx context.Context, cmd CreateTemplateCommand) (*TemplateDTO, error) {
+	now := a.clock.Now()
+	tpl, err := domain.NewTemplate(a.ids.New(), cmd.OwnerID, cmd.Name, cmd.Description, cmd.Content, cmd.Variables, now)
+	if err != nil {
+		return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
+	}
+	if err := a.repo.Create(ctx, tpl); err != nil {
+		return nil, err
+	}
+	return toTemplateDTO(tpl), nil
+}
+
+func (a *App) UpdateTemplate(ctx context.Context, cmd UpdateTemplateCommand) (*TemplateDTO, error) {
+	tpl, err := a.repo.GetByPublicID(ctx, cmd.OwnerID, cmd.PublicID)
+	if err != nil {
+		return nil, err
+	}
+	name := cmd.Name
+	if name == "" {
+		name = tpl.Name
+	}
+	desc := cmd.Description
+	content := cmd.Content
+	if content == "" {
+		content = tpl.Content
+	}
+	vars := cmd.Variables
+	if vars == nil {
+		vars = tpl.Variables
+	}
+	if err := tpl.Update(name, desc, content, vars, a.clock.Now()); err != nil {
+		return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
+	}
+	if err := a.repo.Update(ctx, tpl); err != nil {
+		return nil, err
+	}
+	return toTemplateDTO(tpl), nil
+}
+
+func (a *App) GetTemplate(ctx context.Context, ownerID, publicID string) (*TemplateDTO, error) {
+	tpl, err := a.repo.GetByPublicID(ctx, ownerID, publicID)
+	if err != nil {
+		return nil, err
+	}
+	return toTemplateDTO(tpl), nil
+}
+
+func (a *App) ListTemplates(ctx context.Context, ownerID string, all bool, status string, page pagination.Page) (pagination.Result[TemplateDTO], error) {
+	rows, total, err := a.repo.List(ctx, port.ListFilter{
+		OwnerID: ownerID, All: all, Status: status, Page: page.Page, PageSize: page.Size,
+	})
+	if err != nil {
+		return pagination.Result[TemplateDTO]{}, err
+	}
+	items := make([]TemplateDTO, 0, len(rows))
+	for _, tpl := range rows {
+		items = append(items, *toTemplateDTO(tpl))
+	}
+	return pagination.Result[TemplateDTO]{
+		Items:      items,
+		Pagination: pagination.Meta{Page: page.Page, PageSize: page.Size, Total: total},
+	}, nil
+}
+
+func (a *App) ArchiveTemplate(ctx context.Context, ownerID, publicID string) error {
+	return a.repo.Archive(ctx, ownerID, publicID)
+}
+
+func (a *App) RenderByID(ctx context.Context, ownerID, publicID string, vars map[string]any) (string, error) {
+	tpl, err := a.repo.GetByPublicID(ctx, ownerID, publicID)
+	if err != nil {
+		return "", err
+	}
+	if tpl.Status != domain.StatusEnabled {
+		return "", kerrors.New(kerrors.CodeTemplateRenderFailed, "template is not enabled")
+	}
+	for _, name := range tpl.Variables {
+		if _, ok := vars[name]; !ok {
+			return "", kerrors.Wrap(kerrors.CodeTemplateRenderFailed, "missing template variable "+name, nil)
+		}
+	}
+	tt, err := template.New("template").Option("missingkey=error").Parse(tpl.Content)
+	if err != nil {
+		return "", kerrors.Wrap(kerrors.CodeTemplateRenderFailed, err.Error(), err)
+	}
+	var buf bytes.Buffer
+	if err := tt.Execute(&buf, vars); err != nil {
+		return "", kerrors.Wrap(kerrors.CodeTemplateRenderFailed, err.Error(), err)
+	}
+	return buf.String(), nil
+}
+
+func toTemplateDTO(tpl *domain.Template) *TemplateDTO {
+	vars := append([]string(nil), tpl.Variables...)
+	return &TemplateDTO{
+		ID: tpl.PublicID, Name: tpl.Name, Description: tpl.Description, Content: tpl.Content,
+		Variables: vars, Status: string(tpl.Status), Version: tpl.Version,
+		CreatedAt: tpl.CreatedAt, UpdatedAt: tpl.UpdatedAt,
+	}
+}
+
+var _ port.Renderer = (*App)(nil)

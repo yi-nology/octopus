@@ -1,0 +1,118 @@
+package http
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/cloudwego/hertz/pkg/app/server"
+
+	"github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
+	templateapp "github.com/yi-nology/octopus-v2/internal/modules/template/app"
+	"github.com/yi-nology/octopus-v2/internal/platform/auth"
+	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
+)
+
+type Handler struct {
+	app *templateapp.App
+}
+
+func New(a *templateapp.App) *Handler { return &Handler{app: a} }
+
+func (h *Handler) Register(r *server.Hertz) {
+	r.POST("/api/v1/templates", h.create)
+	r.GET("/api/v1/templates", h.list)
+	r.GET("/api/v1/templates/:id", h.get)
+	r.PATCH("/api/v1/templates/:id", h.update)
+	r.DELETE("/api/v1/templates/:id", h.archive)
+}
+
+type writeRequest struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Content     string   `json:"content"`
+	Variables   []string `json:"variables"`
+}
+
+func (h *Handler) create(ctx context.Context, c *app.RequestContext) {
+	var req writeRequest
+	if err := c.BindJSON(&req); err != nil {
+		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
+		return
+	}
+	dto, err := h.app.CreateTemplate(ctx, templateapp.CreateTemplateCommand{
+		OwnerID: auth.From(c).UserID, Name: req.Name, Description: req.Description,
+		Content: req.Content, Variables: req.Variables,
+	})
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.Created(c, dto)
+}
+
+func (h *Handler) list(ctx context.Context, c *app.RequestContext) {
+	id := auth.From(c)
+	page := pagination.New(queryInt(c, "page", 1), queryInt(c, "page_size", 20))
+	result, err := h.app.ListTemplates(ctx, id.UserID, id.IsAdmin, c.Query("status"), page)
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, result)
+}
+
+func (h *Handler) get(ctx context.Context, c *app.RequestContext) {
+	dto, err := h.app.GetTemplate(ctx, ownerFor(c), c.Param("id"))
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, dto)
+}
+
+func (h *Handler) update(ctx context.Context, c *app.RequestContext) {
+	var req writeRequest
+	if err := c.BindJSON(&req); err != nil {
+		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
+		return
+	}
+	dto, err := h.app.UpdateTemplate(ctx, templateapp.UpdateTemplateCommand{
+		OwnerID: ownerFor(c), PublicID: c.Param("id"), Name: req.Name, Description: req.Description,
+		Content: req.Content, Variables: req.Variables,
+	})
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, dto)
+}
+
+func (h *Handler) archive(ctx context.Context, c *app.RequestContext) {
+	if err := h.app.ArchiveTemplate(ctx, ownerFor(c), c.Param("id")); err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, nil)
+}
+
+func ownerFor(c *app.RequestContext) string {
+	id := auth.From(c)
+	if id.IsAdmin {
+		return ""
+	}
+	return id.UserID
+}
+
+func queryInt(c *app.RequestContext, key string, fallback int) int {
+	raw := c.Query(key)
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	return v
+}
