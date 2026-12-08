@@ -1,0 +1,133 @@
+package wasm
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
+
+	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+)
+
+type Options struct {
+	MaxInstances     int
+	MemoryPages      uint32
+	CallTimeout      time.Duration
+	AcquireTimeout   time.Duration
+	HTTPTimeout      time.Duration
+	MaxResponseBytes int64
+	Log              *slog.Logger
+}
+
+func (o *Options) defaults() {
+	if o.MaxInstances <= 0 {
+		o.MaxInstances = 4
+	}
+	if o.MemoryPages == 0 {
+		o.MemoryPages = 512
+	}
+	if o.CallTimeout == 0 {
+		o.CallTimeout = 30 * time.Second
+	}
+	if o.AcquireTimeout == 0 {
+		o.AcquireTimeout = 5 * time.Second
+	}
+	if o.HTTPTimeout == 0 {
+		o.HTTPTimeout = 30 * time.Second
+	}
+	if o.MaxResponseBytes == 0 {
+		o.MaxResponseBytes = 8 << 20
+	}
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
+}
+
+type Host struct {
+	runtime    wazero.Runtime
+	opts       Options
+	plugins    map[string]*plugin
+	order      []string
+	caps       sync.Map // module name -> networkCaps
+	responses  sync.Map // int32 -> []byte
+	nextHandle int32
+	mu         sync.Mutex
+}
+
+func New(ctx context.Context, dir string, opts Options) (*Host, error) {
+	opts.defaults()
+	entries, err := filepath.Glob(filepath.Join(dir, "*.wasm"))
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("no bot plugins found in %s", dir)
+	}
+	sort.Strings(entries)
+
+	h := &Host{
+		runtime: wazero.NewRuntimeWithConfig(ctx,
+			wazero.NewRuntimeConfig().WithMemoryLimitPages(opts.MemoryPages).WithCloseOnContextDone(true),
+		),
+		opts:    opts,
+		plugins: map[string]*plugin{},
+	}
+	if _, err := wasi_snapshot_preview1.Instantiate(ctx, h.runtime); err != nil {
+		_ = h.runtime.Close(ctx)
+		return nil, err
+	}
+	if err := h.instantiateHostModule(ctx); err != nil {
+		_ = h.runtime.Close(ctx)
+		return nil, err
+	}
+	for _, path := range entries {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			_ = h.Close(ctx)
+			return nil, err
+		}
+		p, err := h.loadPlugin(ctx, path, data)
+		if err != nil {
+			_ = h.Close(ctx)
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if _, ok := h.plugins[p.manifest.Name]; ok {
+			_ = h.Close(ctx)
+			return nil, fmt.Errorf("duplicate bot manifest %q", p.manifest.Name)
+		}
+		h.plugins[p.manifest.Name] = p
+		h.order = append(h.order, p.manifest.Name)
+	}
+	sort.Strings(h.order)
+	return h, nil
+}
+
+func (h *Host) Manifests() []botplugin.Manifest {
+	out := make([]botplugin.Manifest, 0, len(h.order))
+	for _, name := range h.order {
+		out = append(out, h.plugins[name].manifest)
+	}
+	return out
+}
+
+func (h *Host) Manifest(name string) (botplugin.Manifest, bool) {
+	p, ok := h.plugins[name]
+	if !ok {
+		return botplugin.Manifest{}, false
+	}
+	return p.manifest, true
+}
+
+func (h *Host) Close(ctx context.Context) error {
+	if h.runtime == nil {
+		return nil
+	}
+	return h.runtime.Close(ctx)
+}
