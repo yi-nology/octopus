@@ -1,0 +1,30 @@
+.PHONY: build test test-race lint run migrate bots clean
+
+build:
+	go build -o bin/octopusd ./cmd/octopusd
+	go build -o bin/octopus-migrate ./cmd/octopus-migrate
+
+test:
+	go test ./...
+
+test-race:
+	go test -race ./...
+
+lint:
+	go vet ./...
+	staticcheck ./...
+	govulncheck ./...
+
+run: build
+	mkdir -p data
+	./bin/octopusd -config etc/config-local.yaml
+
+migrate: build
+	mkdir -p data
+	./bin/octopus-migrate -config etc/config-local.yaml
+
+bots:
+	bash script/build_bots.sh
+
+clean:
+	rm -rf bin data

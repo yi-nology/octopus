@@ -1,0 +1,11 @@
+server: {addr: ":8080"}
+database:
+  driver: sqlite
+  dsn: "file:data/octopus.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+  max_open_conns: 1
+  max_idle_conns: 1
+auth: {dev_user_id: "dev-user", admin_role_ids: ["1"]}
+encryption: {key: "${OCTOPUS_ENCRYPTION_KEY:octopus-v2-local-dev-key}"}
+bots: {dir: "./plugins/bots", max_instances: 4, memory_pages: 512, call_timeout: 30s}
+outbox: {interval: 1s, batch_size: 20, max_attempts: 5, stale_after: 5m}
+telemetry: {metrics_addr: ":9090"}
