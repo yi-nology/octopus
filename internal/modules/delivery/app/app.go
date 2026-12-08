@@ -1,0 +1,221 @@
+package app
+
+import (
+	"context"
+	"time"
+
+	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
+	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	"github.com/yi-nology/octopus-v2/internal/kernel/id"
+	channelport "github.com/yi-nology/octopus-v2/internal/modules/channel/port"
+	"github.com/yi-nology/octopus-v2/internal/modules/delivery/domain"
+	"github.com/yi-nology/octopus-v2/internal/modules/delivery/port"
+	templateport "github.com/yi-nology/octopus-v2/internal/modules/template/port"
+)
+
+type EnqueueCommand struct {
+	OwnerID        string
+	ChannelID      string
+	TemplateID     string
+	Variables      map[string]any
+	IdempotencyKey string
+}
+
+type JobDTO struct {
+	ID               string    `json:"id"`
+	Status           string    `json:"status"`
+	AttemptCount     int       `json:"attempt_count"`
+	LastErrorCode    string    `json:"last_error_code,omitempty"`
+	LastErrorMessage string    `json:"last_error_message,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
+}
+
+type AttemptDTO struct {
+	AttemptNo       int    `json:"attempt_no"`
+	Status          string `json:"status"`
+	HTTPStatus      *int   `json:"http_status,omitempty"`
+	DurationMS      int    `json:"duration_ms"`
+	ErrorCode       string `json:"error_code,omitempty"`
+	ResponseExcerpt string `json:"response_excerpt,omitempty"`
+}
+
+type JobDetailDTO struct {
+	JobDTO
+	Attempts []AttemptDTO `json:"attempts"`
+}
+
+type App struct {
+	jobs      port.JobRepository
+	attempts  port.AttemptRepository
+	channels  channelport.Reader
+	templates templateport.Renderer
+	notifier  port.Notifier
+	ids       id.Generator
+	clock     clock.Clock
+	policy    domain.RetryPolicy
+}
+
+func New(jobs port.JobRepository, attempts port.AttemptRepository, channels channelport.Reader,
+	templates templateport.Renderer, notifier port.Notifier, ids id.Generator, clk clock.Clock,
+	policy domain.RetryPolicy) *App {
+	return &App{
+		jobs: jobs, attempts: attempts, channels: channels, templates: templates,
+		notifier: notifier, ids: ids, clock: clk, policy: policy,
+	}
+}
+
+func (a *App) Enqueue(ctx context.Context, cmd EnqueueCommand) (*JobDTO, error) {
+	ch, err := a.channels.GetSnapshot(ctx, cmd.OwnerID, cmd.ChannelID)
+	if err != nil {
+		return nil, err
+	}
+	if ch.Status != "enabled" {
+		return nil, kerrors.New(kerrors.CodeChannelDisabled, "channel is disabled")
+	}
+	content, err := a.templates.RenderByID(ctx, cmd.OwnerID, cmd.TemplateID, cmd.Variables)
+	if err != nil {
+		return nil, err
+	}
+	now := a.clock.Now()
+	j := domain.NewJob(a.ids.New(), cmd.OwnerID, ch.ID, cmd.IdempotencyKey,
+		domain.Payload{Content: content, Format: "text"}, a.policy.MaxAttempts, now)
+	if err := a.jobs.Create(ctx, j); err != nil {
+		if kerrors.CodeOf(err) == kerrors.CodeIdempotencyConflict && cmd.IdempotencyKey != "" {
+			existing, getErr := a.jobs.GetByIdempotency(ctx, ch.ID, cmd.IdempotencyKey)
+			if getErr == nil {
+				return toJobDTO(existing), nil
+			}
+		}
+		return nil, err
+	}
+	return toJobDTO(j), nil
+}
+
+func (a *App) ProcessJob(ctx context.Context, id uint64) error {
+	j, err := a.jobs.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if j.Status != domain.JobProcessing {
+		return nil
+	}
+	ch, err := a.channels.GetSnapshotByID(ctx, j.ChannelID)
+	if err != nil || ch.Status != "enabled" {
+		return a.fail(ctx, j, "channel_unavailable", "channel unavailable")
+	}
+
+	start := a.clock.Now()
+	res, sendErr := a.notifier.Send(ctx, ch.Type, merge(ch.Config, ch.Secret), port.Message{
+		Content: j.Payload.Content, Format: j.Payload.Format, Metadata: j.Payload.Metadata,
+	})
+	finish := a.clock.Now()
+	durationMS := int(finish.Sub(start).Milliseconds())
+
+	ok := sendErr == nil && res.StatusCode < 400
+	status := domain.AttemptSuccess
+	code, msg, retryable := "", "", false
+	if !ok {
+		status = domain.AttemptFailed
+		code, msg, retryable = classify(sendErr, res)
+	}
+	httpStatus := res.StatusCode
+	_ = a.attempts.CreateAttempt(ctx, domain.NewAttempt(j.ID, attemptNo(j), status, httpStatus, durationMS,
+		truncate(res.Body, 2048), code, msg, start, finish))
+
+	if ok {
+		return a.jobs.MarkSucceeded(ctx, j.ID, finish)
+	}
+	if !retryable || j.AttemptCount >= j.MaxAttempts {
+		return a.jobs.MarkFailed(ctx, j.ID, finish, code, msg)
+	}
+	next := finish.Add(a.policy.Delay(j.AttemptCount, res.RetryAfter))
+	return a.jobs.ScheduleRetry(ctx, j.ID, next, code, msg)
+}
+
+func (a *App) Get(ctx context.Context, ownerID, publicID string) (*JobDetailDTO, error) {
+	j, err := a.jobs.GetByPublicID(ctx, ownerID, publicID)
+	if err != nil {
+		return nil, err
+	}
+	attempts, err := a.attempts.ListByJobID(ctx, j.ID)
+	if err != nil {
+		return nil, err
+	}
+	detail := &JobDetailDTO{JobDTO: *toJobDTO(j)}
+	for _, at := range attempts {
+		detail.Attempts = append(detail.Attempts, toAttemptDTO(at))
+	}
+	return detail, nil
+}
+
+func (a *App) fail(ctx context.Context, j *domain.Job, code, msg string) error {
+	now := a.clock.Now()
+	_ = a.attempts.CreateAttempt(ctx, domain.NewAttempt(j.ID, attemptNo(j), domain.AttemptFailed, 0, 0,
+		"", code, msg, now, now))
+	return a.jobs.MarkFailed(ctx, j.ID, now, code, msg)
+}
+
+func classify(err error, res port.Result) (code, msg string, retryable bool) {
+	msg = truncate(stringsOrEmpty(err), 512)
+	if msg == "" {
+		msg = truncate(res.Body, 512)
+	}
+	switch {
+	case res.StatusCode == 429:
+		return "rate_limited", msg, true
+	case res.StatusCode >= 500:
+		return "upstream_error", msg, true
+	case res.StatusCode >= 400:
+		return "upstream_error", msg, false
+	case err != nil:
+		return "network_error", msg, true
+	default:
+		return "upstream_error", msg, false
+	}
+}
+
+func stringsOrEmpty(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func attemptNo(j *domain.Job) int {
+	if j.AttemptCount > 0 {
+		return j.AttemptCount
+	}
+	return 1
+}
+
+func merge(public, secret map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range public {
+		out[k] = v
+	}
+	for k, v := range secret {
+		out[k] = v
+	}
+	return out
+}
+
+func truncate(s string, n int) string {
+	if n <= 0 || len(s) <= n {
+		return s
+	}
+	return s[:n]
+}
+
+func toJobDTO(j *domain.Job) *JobDTO {
+	return &JobDTO{
+		ID: j.PublicID, Status: string(j.Status), AttemptCount: j.AttemptCount,
+		LastErrorCode: j.LastErrorCode, LastErrorMessage: j.LastErrorMessage, CreatedAt: j.CreatedAt,
+	}
+}
+
+func toAttemptDTO(a *domain.Attempt) AttemptDTO {
+	return AttemptDTO{
+		AttemptNo: a.AttemptNo, Status: string(a.Status), HTTPStatus: a.HTTPStatus,
+		DurationMS: a.DurationMS, ErrorCode: a.ErrorCode, ResponseExcerpt: a.ResponseExcerpt,
+	}
+}

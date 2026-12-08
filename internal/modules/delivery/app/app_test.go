@@ -1,0 +1,179 @@
+package app
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
+	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	"github.com/yi-nology/octopus-v2/internal/kernel/id"
+	channelport "github.com/yi-nology/octopus-v2/internal/modules/channel/port"
+	"github.com/yi-nology/octopus-v2/internal/modules/delivery/adapter/notifier"
+	"github.com/yi-nology/octopus-v2/internal/modules/delivery/domain"
+	"github.com/yi-nology/octopus-v2/internal/modules/delivery/port"
+)
+
+type fakeJobs struct {
+	job       *domain.Job
+	retried   bool
+	failed    bool
+	succeeded bool
+}
+
+func (f *fakeJobs) Create(_ context.Context, j *domain.Job) error        { f.job = j; return nil }
+func (f *fakeJobs) GetByID(context.Context, uint64) (*domain.Job, error) { return f.job, nil }
+func (f *fakeJobs) GetByPublicID(context.Context, string, string) (*domain.Job, error) {
+	return f.job, nil
+}
+func (f *fakeJobs) GetByIdempotency(context.Context, uint64, string) (*domain.Job, error) {
+	return f.job, nil
+}
+func (f *fakeJobs) ClaimNext(context.Context, int, time.Time) ([]*domain.Job, error) {
+	return nil, nil
+}
+func (f *fakeJobs) MarkSucceeded(_ context.Context, _ uint64, now time.Time) error {
+	f.succeeded = true
+	f.job.Status = domain.JobSucceeded
+	f.job.FinishedAt = &now
+	return nil
+}
+func (f *fakeJobs) MarkFailed(_ context.Context, _ uint64, now time.Time, code, msg string) error {
+	f.failed = true
+	f.job.Status = domain.JobFailed
+	f.job.LastErrorCode = code
+	f.job.LastErrorMessage = msg
+	f.job.FinishedAt = &now
+	return nil
+}
+func (f *fakeJobs) ScheduleRetry(_ context.Context, _ uint64, next time.Time, code, msg string) error {
+	f.retried = true
+	f.job.Status = domain.JobPending
+	f.job.NextAttemptAt = next
+	f.job.LastErrorCode = code
+	f.job.LastErrorMessage = msg
+	return nil
+}
+func (f *fakeJobs) RequeueStale(context.Context, time.Time) (int64, error) { return 0, nil }
+
+type fakeAttempts struct{ items []*domain.Attempt }
+
+func (f *fakeAttempts) CreateAttempt(_ context.Context, a *domain.Attempt) error {
+	f.items = append(f.items, a)
+	return nil
+}
+func (f *fakeAttempts) ListByJobID(context.Context, uint64) ([]*domain.Attempt, error) {
+	return f.items, nil
+}
+
+type fakeChannels struct{ snap *channelport.Snapshot }
+
+func (f *fakeChannels) GetSnapshot(context.Context, string, string) (*channelport.Snapshot, error) {
+	return f.snap, nil
+}
+func (f *fakeChannels) GetSnapshotByID(context.Context, uint64) (*channelport.Snapshot, error) {
+	return f.snap, nil
+}
+
+type fakeTemplates struct {
+	content string
+	err     error
+}
+
+func (f *fakeTemplates) RenderByID(context.Context, string, string, map[string]any) (string, error) {
+	return f.content, f.err
+}
+
+func newApp(jobs *fakeJobs, attempts *fakeAttempts, ch *fakeChannels, tpl *fakeTemplates, n port.Notifier) *App {
+	return New(jobs, attempts, ch, tpl, n, id.NewULID(), clock.System{}, domain.RetryPolicy{
+		MaxAttempts: 3, Base: time.Second, Max: time.Minute,
+	})
+}
+
+func enabledChannel() *channelport.Snapshot {
+	return &channelport.Snapshot{ID: 1, PublicID: "01JC", OwnerID: "u1", Type: "webhook", Status: "enabled",
+		Config: map[string]any{"url": "https://x"}, Secret: map[string]any{"secret": "s3"}}
+}
+
+func TestEnqueueSuccess(t *testing.T) {
+	jobs := &fakeJobs{}
+	attempts := &fakeAttempts{}
+	ch := &fakeChannels{snap: enabledChannel()}
+	tpl := &fakeTemplates{content: "hello"}
+	a := newApp(jobs, attempts, ch, tpl, notifier.NewNoop())
+	dto, err := a.Enqueue(context.Background(), EnqueueCommand{
+		OwnerID: "u1", ChannelID: "01JC", TemplateID: "01JT", Variables: map[string]any{},
+	})
+	require.NoError(t, err)
+	require.Equal(t, string(domain.JobPending), dto.Status)
+	require.Equal(t, "hello", jobs.job.Payload.Content)
+}
+
+func TestEnqueueRejectsDisabledChannel(t *testing.T) {
+	ch := &fakeChannels{snap: enabledChannel()}
+	ch.snap.Status = "archived"
+	a := newApp(&fakeJobs{}, &fakeAttempts{}, ch, &fakeTemplates{}, notifier.NewNoop())
+	_, err := a.Enqueue(context.Background(), EnqueueCommand{OwnerID: "u1", ChannelID: "01JC", TemplateID: "01JT"})
+	require.Equal(t, kerrors.CodeChannelDisabled, kerrors.CodeOf(err))
+}
+
+func processingJob(maxAttempts int) *domain.Job {
+	now := time.Now().UTC()
+	j := domain.NewJob("01J", "u1", 1, "", domain.Payload{Content: "hi", Format: "text"}, maxAttempts, now)
+	j.ID = 1
+	_ = j.MarkProcessing(now)
+	return j
+}
+
+func TestProcessSuccess(t *testing.T) {
+	jobs := &fakeJobs{job: processingJob(3)}
+	attempts := &fakeAttempts{}
+	n := notifier.NewNoop()
+	a := newApp(jobs, attempts, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{}, n)
+	require.NoError(t, a.ProcessJob(context.Background(), 1))
+	require.True(t, jobs.succeeded)
+	require.Len(t, attempts.items, 1)
+	require.Equal(t, domain.AttemptSuccess, attempts.items[0].Status)
+	require.Equal(t, 1, n.Count())
+}
+
+func TestProcessRetriesAndFails(t *testing.T) {
+	jobs := &fakeJobs{job: processingJob(3)}
+	attempts := &fakeAttempts{}
+	n := notifier.NewNoop()
+	n.Result = port.Result{StatusCode: 500, Body: "boom"}
+	a := newApp(jobs, attempts, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{}, n)
+	require.NoError(t, a.ProcessJob(context.Background(), 1))
+	require.True(t, jobs.retried)
+	require.Len(t, attempts.items, 1)
+	require.Equal(t, domain.AttemptFailed, attempts.items[0].Status)
+
+	jobs2 := &fakeJobs{job: processingJob(1)}
+	attempts2 := &fakeAttempts{}
+	a2 := newApp(jobs2, attempts2, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{}, n)
+	require.NoError(t, a2.ProcessJob(context.Background(), 1))
+	require.True(t, jobs2.failed)
+}
+
+func TestProcessDoesNotRetry4xx(t *testing.T) {
+	jobs := &fakeJobs{job: processingJob(3)}
+	n := notifier.NewNoop()
+	n.Result = port.Result{StatusCode: 400, Body: "bad request"}
+	a := newApp(jobs, &fakeAttempts{}, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{}, n)
+	require.NoError(t, a.ProcessJob(context.Background(), 1))
+	require.True(t, jobs.failed)
+	require.False(t, jobs.retried)
+}
+
+func TestGetDetail(t *testing.T) {
+	jobs := &fakeJobs{job: processingJob(3)}
+	attempts := &fakeAttempts{}
+	n := notifier.NewNoop()
+	a := newApp(jobs, attempts, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{}, n)
+	require.NoError(t, a.ProcessJob(context.Background(), 1))
+	detail, err := a.Get(context.Background(), "u1", "01J")
+	require.NoError(t, err)
+	require.Len(t, detail.Attempts, 1)
+}

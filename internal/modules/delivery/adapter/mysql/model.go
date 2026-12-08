@@ -29,16 +29,16 @@ type SendJobModel struct {
 func (SendJobModel) TableName() string { return "send_jobs" }
 
 type SendAttemptModel struct {
-	ID              uint64     `gorm:"primaryKey;autoIncrement"`
-	JobID           uint64     `gorm:"not null;uniqueIndex:uk_attempt_job_no,priority:1;index:idx_attempt_job_started,priority:1"`
-	AttemptNo       int        `gorm:"not null;uniqueIndex:uk_attempt_job_no,priority:2"`
-	Status          string     `gorm:"type:varchar(16);not null"`
-	HTTPStatus      *int       `gorm:"column:http_status"`
-	DurationMS      int        `gorm:"not null;default:0"`
-	ResponseExcerpt string     `gorm:"type:varchar(2048);not null;default:''"`
-	ErrorCode       string     `gorm:"type:varchar(64);not null;default:''"`
-	ErrorMessage    string     `gorm:"type:text;not null;default:''"`
-	StartedAt       time.Time  `gorm:"not null;index:idx_attempt_job_started,priority:2"`
+	ID              uint64    `gorm:"primaryKey;autoIncrement"`
+	JobID           uint64    `gorm:"not null;uniqueIndex:uk_attempt_job_no,priority:1;index:idx_attempt_job_started,priority:1"`
+	AttemptNo       int       `gorm:"not null;uniqueIndex:uk_attempt_job_no,priority:2"`
+	Status          string    `gorm:"type:varchar(16);not null"`
+	HTTPStatus      *int      `gorm:"column:http_status"`
+	DurationMS      int       `gorm:"not null;default:0"`
+	ResponseExcerpt string    `gorm:"type:varchar(2048);not null;default:''"`
+	ErrorCode       string    `gorm:"type:varchar(64);not null;default:''"`
+	ErrorMessage    string    `gorm:"type:text;not null;default:''"`
+	StartedAt       time.Time `gorm:"not null;index:idx_attempt_job_started,priority:2"`
 	FinishedAt      *time.Time
 }
 
