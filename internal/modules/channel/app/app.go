@@ -1,0 +1,288 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
+	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	"github.com/yi-nology/octopus-v2/internal/kernel/id"
+	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
+	"github.com/yi-nology/octopus-v2/internal/modules/channel/domain"
+	"github.com/yi-nology/octopus-v2/internal/modules/channel/port"
+	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+)
+
+type CreateChannelCommand struct {
+	OwnerID string
+	Name    string
+	Type    string
+	Config  map[string]any
+}
+
+type UpdateChannelCommand struct {
+	OwnerID  string
+	PublicID string
+	Name     string
+	Config   map[string]any
+}
+
+type ChannelDTO struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Type      string         `json:"type"`
+	Status    string         `json:"status"`
+	Config    map[string]any `json:"config"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+}
+
+type App struct {
+	repo    port.Repository
+	cipher  port.Cipher
+	catalog port.BotCatalog
+	ids     id.Generator
+	clock   clock.Clock
+}
+
+func New(repo port.Repository, cipher port.Cipher, catalog port.BotCatalog, ids id.Generator, clk clock.Clock) *App {
+	return &App{repo: repo, cipher: cipher, catalog: catalog, ids: ids, clock: clk}
+}
+
+func (a *App) CreateChannel(ctx context.Context, cmd CreateChannelCommand) (*ChannelDTO, error) {
+	m, ok := a.catalog.Get(cmd.Type)
+	if !ok {
+		return nil, domain.ErrTypeUnknown
+	}
+	if err := a.catalog.Validate(ctx, cmd.Type, cmd.Config); err != nil {
+		return nil, kerrors.Wrap(kerrors.CodeChannelConfigInvalid, err.Error(), err)
+	}
+	public, secret := splitConfig(cmd.Config, m.SecretFields)
+	now := a.clock.Now()
+	ch, err := domain.NewChannel(a.ids.New(), cmd.OwnerID, cmd.Name, cmd.Type, public, now)
+	if err != nil {
+		return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
+	}
+	cred, err := a.encrypt(secret)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.repo.Create(ctx, ch, cred); err != nil {
+		return nil, err
+	}
+	return toDTO(ch, m, presentSecrets(cmd.Config, m.SecretFields)...), nil
+}
+
+func (a *App) UpdateChannel(ctx context.Context, cmd UpdateChannelCommand) (*ChannelDTO, error) {
+	existing, err := a.repo.GetByPublicID(ctx, cmd.OwnerID, cmd.PublicID)
+	if err != nil {
+		return nil, err
+	}
+	m, ok := a.catalog.Get(existing.Type)
+	if !ok {
+		return nil, domain.ErrTypeUnknown
+	}
+	name := cmd.Name
+	if name == "" {
+		name = existing.Name
+	}
+	cfg := cmd.Config
+	if cfg == nil {
+		cfg = map[string]any{}
+		for k, v := range existing.Config {
+			cfg[k] = v
+		}
+	}
+	snap, err := a.GetSnapshot(ctx, cmd.OwnerID, cmd.PublicID)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range m.SecretFields {
+		if v, ok := cfg[k]; ok {
+			if s, isStr := v.(string); isStr && s == "******" {
+				cfg[k] = snap.Secret[k]
+			}
+			continue
+		}
+		if v, ok := snap.Secret[k]; ok {
+			cfg[k] = v
+		}
+	}
+	if err := a.catalog.Validate(ctx, existing.Type, cfg); err != nil {
+		return nil, kerrors.Wrap(kerrors.CodeChannelConfigInvalid, err.Error(), err)
+	}
+	public, secret := splitConfig(cfg, m.SecretFields)
+	now := a.clock.Now()
+	if err := existing.Update(name, public, now); err != nil {
+		return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
+	}
+	cred, err := a.encrypt(secret)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.repo.Update(ctx, existing, cred); err != nil {
+		return nil, err
+	}
+	return toDTO(existing, m, presentSecrets(cfg, m.SecretFields)...), nil
+}
+
+func (a *App) GetChannel(ctx context.Context, ownerID, publicID string) (*ChannelDTO, error) {
+	snap, err := a.GetSnapshot(ctx, ownerID, publicID)
+	if err != nil {
+		return nil, err
+	}
+	m, ok := a.catalog.Get(snap.Type)
+	if !ok {
+		return nil, domain.ErrTypeUnknown
+	}
+	ch := &domain.Channel{
+		ID: snap.ID, PublicID: snap.PublicID, OwnerID: snap.OwnerID, Type: snap.Type,
+		Status: domain.Status(snap.Status), Config: snap.Config,
+		CreatedAt: snap.CreatedAt, UpdatedAt: snap.UpdatedAt,
+	}
+	return toDTO(ch, m, secretKeys(snap.Secret)...), nil
+}
+
+func (a *App) ListChannels(ctx context.Context, ownerID string, all bool, typ, status string, page pagination.Page) (pagination.Result[ChannelDTO], error) {
+	rows, total, err := a.repo.List(ctx, port.ListFilter{
+		OwnerID: ownerID, All: all, Type: typ, Status: status, Page: page.Page, PageSize: page.Size,
+	})
+	if err != nil {
+		return pagination.Result[ChannelDTO]{}, err
+	}
+	items := make([]ChannelDTO, 0, len(rows))
+	for _, ch := range rows {
+		m, ok := a.catalog.Get(ch.Type)
+		if !ok {
+			continue
+		}
+		items = append(items, *toDTO(ch, m, m.SecretFields...))
+	}
+	return pagination.Result[ChannelDTO]{
+		Items:      items,
+		Pagination: pagination.Meta{Page: page.Page, PageSize: page.Size, Total: total},
+	}, nil
+}
+
+func (a *App) ArchiveChannel(ctx context.Context, ownerID, publicID string) error {
+	return a.repo.Archive(ctx, ownerID, publicID)
+}
+
+func (a *App) TestChannel(ctx context.Context, ownerID, publicID string) error {
+	snap, err := a.GetSnapshot(ctx, ownerID, publicID)
+	if err != nil {
+		return err
+	}
+	return a.catalog.Validate(ctx, snap.Type, merge(snap.Config, snap.Secret))
+}
+
+func (a *App) GetSnapshot(ctx context.Context, ownerID, publicID string) (*port.Snapshot, error) {
+	ch, err := a.repo.GetByPublicID(ctx, ownerID, publicID)
+	if err != nil {
+		return nil, err
+	}
+	return a.snapshot(ctx, ch)
+}
+
+func (a *App) GetSnapshotByID(ctx context.Context, channelID uint64) (*port.Snapshot, error) {
+	ch, err := a.repo.GetByID(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	return a.snapshot(ctx, ch)
+}
+
+func (a *App) snapshot(ctx context.Context, ch *domain.Channel) (*port.Snapshot, error) {
+	cred, err := a.repo.GetCredential(ctx, ch.ID)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return nil, err
+	}
+	secret := map[string]any{}
+	if cred != nil && len(cred.Ciphertext) > 0 {
+		raw, err := a.cipher.Decrypt(cred.Ciphertext, cred.KeyVersion)
+		if err != nil {
+			return nil, kerrors.Wrap(kerrors.CodeCredentialDecryptFailed, "decrypt channel credential failed", err)
+		}
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &secret); err != nil {
+				return nil, kerrors.Wrap(kerrors.CodeCredentialDecryptFailed, "decode channel credential failed", err)
+			}
+		}
+	}
+	return &port.Snapshot{
+		ID: ch.ID, PublicID: ch.PublicID, OwnerID: ch.OwnerID, Type: ch.Type, Status: string(ch.Status),
+		Config: ch.Config, Secret: secret, CreatedAt: ch.CreatedAt, UpdatedAt: ch.UpdatedAt,
+	}, nil
+}
+
+func (a *App) encrypt(secret map[string]any) (*domain.Credential, error) {
+	raw, _ := json.Marshal(secret)
+	ct, version, err := a.cipher.Encrypt(raw)
+	if err != nil {
+		return nil, kerrors.Wrap(kerrors.CodeInternal, "encrypt credential failed", err)
+	}
+	return &domain.Credential{Ciphertext: ct, KeyVersion: version}, nil
+}
+
+func splitConfig(cfg map[string]any, secretFields []string) (map[string]any, map[string]any) {
+	public, secret := map[string]any{}, map[string]any{}
+	isSecret := map[string]bool{}
+	for _, k := range secretFields {
+		isSecret[k] = true
+	}
+	for k, v := range cfg {
+		if isSecret[k] {
+			secret[k] = v
+		} else {
+			public[k] = v
+		}
+	}
+	return public, secret
+}
+
+func presentSecrets(cfg map[string]any, fields []string) []string {
+	var out []string
+	for _, k := range fields {
+		if v, ok := cfg[k]; ok && v != nil && v != "" {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func secretKeys(secret map[string]any) []string {
+	out := make([]string, 0, len(secret))
+	for k := range secret {
+		out = append(out, k)
+	}
+	return out
+}
+
+func merge(public, secret map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range public {
+		out[k] = v
+	}
+	for k, v := range secret {
+		out[k] = v
+	}
+	return out
+}
+
+func toDTO(ch *domain.Channel, m botplugin.Manifest, secretPresent ...string) *ChannelDTO {
+	cfg := map[string]any{}
+	for k, v := range ch.Config {
+		cfg[k] = v
+	}
+	for _, k := range secretPresent {
+		cfg[k] = "******"
+	}
+	return &ChannelDTO{
+		ID: ch.PublicID, Name: ch.Name, Type: ch.Type, Status: string(ch.Status),
+		Config: cfg, CreatedAt: ch.CreatedAt, UpdatedAt: ch.UpdatedAt,
+	}
+}
+
+var _ port.Reader = (*App)(nil)

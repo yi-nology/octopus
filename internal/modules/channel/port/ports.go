@@ -2,6 +2,7 @@ package port
 
 import (
 	"context"
+	"time"
 
 	"github.com/yi-nology/octopus-v2/internal/modules/channel/domain"
 	"github.com/yi-nology/octopus-v2/pkg/botplugin"
@@ -45,6 +46,8 @@ type Snapshot struct {
 	Status   string
 	Config   map[string]any
 	Secret   map[string]any
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type Reader interface {
