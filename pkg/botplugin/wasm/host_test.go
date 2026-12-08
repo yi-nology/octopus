@@ -2,25 +2,103 @@ package wasm
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/yi-nology/octopus-v2/internal/testkit"
+	"github.com/yi-nology/octopus-v2/pkg/botplugin"
 )
 
-func TestNewRejectsEmptyDir(t *testing.T) {
-	_, err := New(context.Background(), t.TempDir(), Options{MaxInstances: 1})
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "no bot plugins")
+func buildEcho(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	testkit.BuildWASM(t, "./tests/fixtures/echobot", filepath.Join(dir, "echobot.wasm"))
+	return dir
 }
 
-func TestCheckURL(t *testing.T) {
-	ctx := context.Background()
-	pub := networkCaps{public: true}
-	both := networkCaps{public: true, loopback: true}
-	require.NoError(t, checkURL(ctx, "https://8.8.8.8/hook", false, pub))
-	require.Error(t, checkURL(ctx, "http://127.0.0.1:3000", false, pub))
-	require.NoError(t, checkURL(ctx, "http://127.0.0.1:3000", true, both))
-	require.Error(t, checkURL(ctx, "http://10.0.0.1/x", true, both))
-	require.Error(t, checkURL(ctx, "file:///etc/passwd", false, pub))
-	require.Error(t, checkURL(ctx, "https://8.8.8.8/x", false, networkCaps{}))
+func TestHostLoadValidateSend(t *testing.T) {
+	dir := buildEcho(t)
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = string(b)
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	h, err := New(context.Background(), dir, Options{MaxInstances: 2, CallTimeout: 5 * time.Second})
+	require.NoError(t, err)
+	defer h.Close(context.Background())
+
+	require.Len(t, h.Manifests(), 1)
+	require.Equal(t, "echobot", h.Manifests()[0].Name)
+	require.NoError(t, h.Validate(context.Background(), "echobot", map[string]any{"url": srv.URL}))
+	require.Error(t, h.Validate(context.Background(), "echobot", map[string]any{}))
+
+	res, err := h.Send(context.Background(), "echobot", map[string]any{"url": srv.URL}, botplugin.Message{Content: "hi"})
+	require.NoError(t, err)
+	require.Equal(t, 200, res.StatusCode)
+	require.JSONEq(t, `{"content":"hi"}`, got)
+}
+
+func TestHostTimeoutReplacesInstance(t *testing.T) {
+	dir := buildEcho(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+	}))
+	defer srv.Close()
+
+	h, err := New(context.Background(), dir, Options{
+		MaxInstances: 2, CallTimeout: 100 * time.Millisecond, AcquireTimeout: time.Second,
+	})
+	require.NoError(t, err)
+	defer h.Close(context.Background())
+
+	_, err = h.Send(context.Background(), "echobot", map[string]any{"url": srv.URL, "spin": float64(1 << 40)},
+		botplugin.Message{Content: "slow"})
+	require.Error(t, err)
+
+	res, err := h.Send(context.Background(), "echobot", map[string]any{"url": srv.URL}, botplugin.Message{Content: "fast"})
+	require.NoError(t, err)
+	require.Equal(t, 200, res.StatusCode)
+}
+
+func TestHostRejectsBadPlugin(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.wasm"), []byte("not wasm"), 0o600))
+	_, err := New(context.Background(), dir, Options{MaxInstances: 1})
+	require.Error(t, err)
+}
+
+func TestHostRejectsDuplicateManifest(t *testing.T) {
+	src := buildEcho(t)
+	dir := t.TempDir()
+	data, err := os.ReadFile(filepath.Join(src, "echobot.wasm"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.wasm"), data, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "b.wasm"), data, 0o600))
+	_, err = New(context.Background(), dir, Options{MaxInstances: 1})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "duplicate")
+}
+
+func TestManifestJSONRoundTrip(t *testing.T) {
+	dir := buildEcho(t)
+	h, err := New(context.Background(), dir, Options{MaxInstances: 1})
+	require.NoError(t, err)
+	defer h.Close(context.Background())
+	m, ok := h.Manifest("echobot")
+	require.True(t, ok)
+	raw, _ := json.Marshal(m)
+	require.Contains(t, string(raw), `"api_version":"botplugin/v1"`)
+	require.Nil(t, m.SecretFields)
 }

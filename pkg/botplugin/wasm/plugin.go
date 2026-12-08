@@ -111,7 +111,7 @@ func (h *Host) readManifest(ctx context.Context, mod api.Module) (botplugin.Mani
 }
 
 type validateResult struct {
-	OK    bool                  `json:"ok"`
+	OK    bool                   `json:"ok"`
 	Error *botplugin.PluginError `json:"error"`
 }
 
