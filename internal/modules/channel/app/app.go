@@ -138,7 +138,7 @@ func (a *App) GetChannel(ctx context.Context, ownerID, publicID string) (*Channe
 		return nil, domain.ErrTypeUnknown
 	}
 	ch := &domain.Channel{
-		ID: snap.ID, PublicID: snap.PublicID, OwnerID: snap.OwnerID, Type: snap.Type,
+		ID: snap.ID, PublicID: snap.PublicID, OwnerID: snap.OwnerID, Name: snap.Name, Type: snap.Type,
 		Status: domain.Status(snap.Status), Config: snap.Config,
 		CreatedAt: snap.CreatedAt, UpdatedAt: snap.UpdatedAt,
 	}
@@ -212,7 +212,7 @@ func (a *App) snapshot(ctx context.Context, ch *domain.Channel) (*port.Snapshot,
 		}
 	}
 	return &port.Snapshot{
-		ID: ch.ID, PublicID: ch.PublicID, OwnerID: ch.OwnerID, Type: ch.Type, Status: string(ch.Status),
+		ID: ch.ID, PublicID: ch.PublicID, OwnerID: ch.OwnerID, Name: ch.Name, Type: ch.Type, Status: string(ch.Status),
 		Config: ch.Config, Secret: secret, CreatedAt: ch.CreatedAt, UpdatedAt: ch.UpdatedAt,
 	}, nil
 }

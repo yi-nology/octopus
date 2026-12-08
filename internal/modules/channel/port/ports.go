@@ -42,6 +42,7 @@ type Snapshot struct {
 	ID       uint64
 	PublicID string
 	OwnerID  string
+	Name     string
 	Type     string
 	Status   string
 	Config   map[string]any
