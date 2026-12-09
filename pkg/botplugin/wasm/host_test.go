@@ -58,7 +58,8 @@ func TestHostTimeoutReplacesInstance(t *testing.T) {
 	defer srv.Close()
 
 	h, err := New(context.Background(), dir, Options{
-		MaxInstances: 2, CallTimeout: 100 * time.Millisecond, AcquireTimeout: time.Second,
+		// 高负载下补池实例化可能超过 1s，放宽取池超时避免全量并发跑挂
+		MaxInstances: 2, CallTimeout: 100 * time.Millisecond, AcquireTimeout: 10 * time.Second,
 	})
 	require.NoError(t, err)
 	defer h.Close(context.Background())

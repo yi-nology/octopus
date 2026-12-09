@@ -6,6 +6,7 @@
 
 - **P0（已落地）**：config / SQLite+MySQL / HTTP 包络 / X-Auth-* 身份 / channel / template / delivery outbox / WASM bot runtime + SDK + `webhook` / `feishu_bot` / `telegram` / `onebot` 四个插件 / OpenAPI / E2E。
 - **P1（已落地）**：告警接入 + 路由规则 —— `ingests` 接入端点（prometheus / zeus / agent，免身份 token 入口 + 按 token 限速）、声明式路由规则（match / silence / enrich / dedup / actions / escalate，expr 表达式）、`alert_tickets` 工单（去重抑制计数、升级链快照、手动关单）、升级 worker。
+- **P2（已落地）**：agent 通知闭环 —— `agent_sessions` 会话状态机（running / waiting_permission / waiting_input / done / error，session_id 聚合）、待确认通知自动追加确认提示行、HTTP 确认（approve / deny / done）、agent 侧 ack 轮询回传、待确认提醒 worker。IM 指令确认依赖双向 bot（receive ABI），随入向 bot 批次落地。
 
 ## 5 分钟跑通（本地，SQLite）
 
@@ -46,6 +47,10 @@ curl -s localhost:8080/api/v1/bots | jq
 | GET | `/api/v1/tickets` | 告警工单列表（status/source/ingest_id 过滤） |
 | GET | `/api/v1/tickets/{id}` | 工单详情 |
 | POST | `/api/v1/tickets/{id}/resolve` | 手动关单 |
+| GET | `/api/v1/agent/sessions` | agent 会话列表（state/priority/agent 过滤，waiting 即待人工介入） |
+| GET | `/api/v1/agent/sessions/{id}` | 会话详情 |
+| POST | `/api/v1/agent/sessions/{id}/confirm` | 确认 `{action: approve/deny/done, reason}` |
+| GET | `/api/v1/ingest/{token}/agent/ack?session_id=` | **免身份** ack 轮询（hooks 消费；404=会话不存在，ack=null=未确认） |
 | GET | `/healthz`、`/readyz`、`/metrics` | 存活 / 就绪 / Prometheus |
 
 ## 告警接入
@@ -66,6 +71,15 @@ curl -X POST localhost:8080/api/v1/ingests -H 'Content-Type: application/json' -
 ```
 
 推入按声明顺序取首条命中规则；未命中回退默认规则（targets + severity_filter + ignore_resolved）。每条 firing 事件按 ingest+fingerprint 建工单，去重窗口内重复只累计抑制数；恢复事件按指纹关单；升级 worker 30s 巡检超期未恢复工单，带 `⏰ [升级提醒 xN]` 前缀重发，限次。
+
+## Agent 通知闭环
+
+智能体（zcode / cc / codex / kimi / opencode / mimo）经 `source=agent` 的接入端点推事件；带 `session_id` 的事件聚合为会话：
+
+1. `permission_request` / `input_required` → 会话进入 waiting，通知自动追加确认提示行（含会话 public_id），命中规则的 `escalate` 节快照为提醒配置
+2. 人工确认：`POST /api/v1/agent/sessions/{id}/confirm`（approve → running；deny → done 可带原因；done → done），ack 即停提醒
+3. agent 侧 hooks 发完 waiting 通知后轮询 `GET /api/v1/ingest/{token}/agent/ack?session_id=...`（用已持有的接入 token），`ack != null` 即取回结果写回 agent 终端；404 = 会话不存在，ack=null = 继续等
+4. 提醒 worker：waiting + 未 ack + 到期 → `⏰ [提醒 xN] ` 重发最近通知（含提示行），限次；确认或新事件重置
 
 ## Bot 插件（WASM）
 

@@ -94,11 +94,12 @@ func TestSessionListFilters(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total)
+	require.Len(t, rows, 1)
 
-	rows, total, err = repo.List(context.Background(), port.SessionFilter{
+	rows2, total, err := repo.List(context.Background(), port.SessionFilter{
 		All: true, Priority: "urgent", Page: 1, PageSize: 10,
 	})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total)
-	require.Len(t, rows, 1)
+	require.Len(t, rows2, 1)
 }

@@ -34,6 +34,7 @@ internal/modules/channel    domain/app/port/adapter/transport (vertical slice)
 internal/modules/template   domain/app/port/adapter/transport
 internal/modules/delivery   domain/app/port/adapter/transport + outbox worker
 internal/modules/ingress    ingest endpoints / routing rules / alert tickets / escalate worker
+internal/modules/agent      agent session state machine / HTTP confirm / token-gated ack / reminder worker
 pkg/botplugin            manifest/message/ABI types
 pkg/botplugin/wasm       wazero host: loader, pool, ABI, HTTP imports, guard
 sdk/go/botplugin         plugin-side SDK; exports the ABI
@@ -54,6 +55,19 @@ imports `modules`; bot plugins never import `internal/...`.
   dev user) -> 401.
 - `/healthz`, `/readyz`, `/metrics` skip identity.
 - Non-admin scope is `owner_id`; admin is `auth.admin_role_ids`.
+
+## Agent sessions（P2）
+
+- Agent events flow through the ingress pipeline (source=agent); events with
+  `session_id` aggregate into `agent_sessions` via an optional `SessionHook`
+  (`ingressApp.WithSessionHook(agentApp)`).
+- Waiting notifications get a confirm hint appended before delivery; the
+  matched rule's `escalate` section is snapshotted for reminders.
+- Confirm = approve→running / deny→done(+reason) / done→done; ack metadata
+  (`last_ack_action`) feeds the agent-side poll
+  `GET /api/v1/ingest/{token}/agent/ack?session_id=` (token-gated, auth-free).
+- IM 指令确认（`ok/deny <id>`）needs receive-capable bots — deferred to the
+  inbound bot batch; the HTTP confirm endpoint is the same state machine.
 
 ## Ingress（P1）
 
