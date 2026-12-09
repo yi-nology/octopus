@@ -1,0 +1,255 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"time"
+
+	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	"github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
+)
+
+// IngestResult 一次推入的处理结果。
+type IngestResult struct {
+	Accepted       bool   `json:"accepted"`
+	Suppressed     bool   `json:"suppressed"`
+	TicketPublicID string `json:"ticket_id,omitempty"`
+	Delivered      int    `json:"delivered"`
+	Reason         string `json:"reason,omitempty"`
+}
+
+// HandleIngest 免身份入口：按 token 定位接入端点并执行路由管线。
+func (a *App) HandleIngest(ctx context.Context, token, templateOverride string, body []byte) (*IngestResult, error) {
+	ing, err := a.ingests.GetByToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if ing.Status != domain.IngestEnabled {
+		// 不暴露存在性：停用/归档端点与不存在同语义
+		return nil, domain.ErrNotFound
+	}
+	parser, ok := a.sources.Get(ing.Source)
+	if !ok {
+		return nil, kerrors.New(kerrors.CodeInternal, "no parser for source "+ing.Source)
+	}
+	ev, err := parser.Parse(body)
+	if err != nil {
+		return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
+	}
+	now := a.clock.Now()
+	vars := copyVars(ev.Vars)
+
+	rule := domain.FirstMatchingRule(ing.Config.Rules, ev, vars)
+	fingerprint := ev.Fingerprint
+	if rule != nil && rule.Dedup != nil && len(rule.Dedup.GroupBy) > 0 {
+		fingerprint = domain.DedupFingerprint(rule.Dedup.GroupBy, vars, ev.Fingerprint)
+	}
+
+	// resolved：按指纹关单后继续投递恢复通知
+	if ev.Status == domain.StatusResolved {
+		if tk, ferr := a.tickets.FindByFingerprint(ctx, ing.ID, fingerprint); ferr == nil && tk != nil &&
+			tk.Status == domain.StatusFiring {
+			_ = a.tickets.Resolve(ctx, tk.ID, now)
+		}
+	}
+
+	if rule == nil {
+		return a.defaultPipeline(ctx, ing, ev, vars, templateOverride, now)
+	}
+	return a.rulePipeline(ctx, ing, rule, ev, vars, templateOverride, fingerprint, now)
+}
+
+// defaultPipeline 隐式默认规则：severity 白名单 + ignore_resolved + 默认模板 + 静态目标。
+func (a *App) defaultPipeline(ctx context.Context, ing *domain.Ingest, ev domain.Event,
+	vars map[string]string, templateOverride string, now time.Time) (*IngestResult, error) {
+	if ev.Status == domain.StatusResolved && ing.Config.IgnoreResolved {
+		return &IngestResult{Reason: "resolved notification ignored by ingest config"}, nil
+	}
+	if !domain.MatchesSeverity(ing.Config.SeverityFilter, ev.Severity) {
+		return &IngestResult{Reason: fmt.Sprintf("severity %q filtered by ingest config", ev.Severity)}, nil
+	}
+	if len(ing.Config.Targets) == 0 {
+		return &IngestResult{Reason: "no target channels configured"}, nil
+	}
+	content, err := a.renderFor(ctx, ing.OwnerID, templateOverride, ing.Config.DefaultTemplateID, ev.DefaultTemplate, vars)
+	if err != nil {
+		return &IngestResult{Reason: "template render failed: " + err.Error()}, nil
+	}
+	delivered := a.deliverTo(ctx, ing.OwnerID, ing.Config.Targets, content)
+	return &IngestResult{Accepted: delivered > 0, Delivered: delivered,
+		Reason: deliveredReason(delivered, len(ing.Config.Targets))}, nil
+}
+
+// rulePipeline 声明式规则：silence → enrich → dedup → 条件动作 → 工单。
+func (a *App) rulePipeline(ctx context.Context, ing *domain.Ingest, rule *domain.Rule, ev domain.Event,
+	vars map[string]string, templateOverride, fingerprint string, now time.Time) (*IngestResult, error) {
+	if domain.IsSilenced(rule, vars, now) {
+		return &IngestResult{Reason: "notification silenced by routing rule"}, nil
+	}
+	domain.ApplyEnrich(rule, vars)
+
+	// 去重窗口（仅 firing；resolved 已放行）
+	if ev.Status == domain.StatusFiring && rule.Dedup != nil && rule.Dedup.WindowSeconds > 0 {
+		ticket, err := a.tickets.FindByFingerprint(ctx, ing.ID, fingerprint)
+		if err != nil {
+			return nil, err
+		}
+		if ticket != nil && ticket.Status == domain.StatusFiring &&
+			now.Sub(ticket.LastNotifiedAt) < time.Duration(rule.Dedup.WindowSeconds)*time.Second {
+			_ = a.tickets.IncrementSuppressed(ctx, ticket.ID)
+			return &IngestResult{
+				Suppressed:     true,
+				TicketPublicID: ticket.PublicID,
+				Reason:         fmt.Sprintf("suppressed by dedup window (suppressed=%d)", ticket.SuppressedCount+1),
+			}, nil
+		}
+		if ticket != nil && ticket.SuppressedCount > 0 {
+			vars["suppressedCount"] = strconv.Itoa(ticket.SuppressedCount)
+		}
+	}
+
+	// 条件动作渲染与投递
+	delivered := 0
+	var firstContent string
+	for i := range rule.Actions {
+		action := &rule.Actions[i]
+		if !domain.ActionApplicable(action, vars) {
+			continue
+		}
+		if len(action.Channels) == 0 {
+			continue
+		}
+		content, err := a.renderFor(ctx, ing.OwnerID, templateOverride, pickTemplateID(action.TemplateID, ing.Config.DefaultTemplateID), ev.DefaultTemplate, vars)
+		if err != nil {
+			// 单个动作渲染失败不阻断其余动作
+			continue
+		}
+		if firstContent == "" {
+			firstContent = content
+		}
+		delivered += a.deliverTo(ctx, ing.OwnerID, action.Channels, content)
+	}
+	if delivered == 0 {
+		return &IngestResult{Reason: "no routing action delivered"}, nil
+	}
+
+	// 工单：dedup 与升级链共用工单
+	if rule.Dedup != nil || rule.Escalate != nil {
+		if ev.Status == domain.StatusFiring {
+			ticketID, uerr := a.upsertTicket(ctx, ing, rule, ev, fingerprint, firstContent, now)
+			if uerr == nil {
+				return &IngestResult{Accepted: true, Delivered: delivered, TicketPublicID: ticketID}, nil
+			}
+			// 工单失败不否定已完成的投递
+			return &IngestResult{Accepted: true, Delivered: delivered}, nil
+		}
+	}
+	return &IngestResult{Accepted: true, Delivered: delivered}, nil
+}
+
+// upsertTicket 按 (ingest, fingerprint) 建单/续单，快照升级配置。
+func (a *App) upsertTicket(ctx context.Context, ing *domain.Ingest, rule *domain.Rule,
+	ev domain.Event, fingerprint, content string, now time.Time) (string, error) {
+	existing, err := a.tickets.FindByFingerprint(ctx, ing.ID, fingerprint)
+	if err != nil {
+		return "", err
+	}
+	maxRepeats := 3
+	escTargets := []string{}
+	escAfter := 0
+	if rule.Escalate != nil {
+		escTargets = rule.Escalate.Channels
+		escAfter = rule.Escalate.AfterMinutes
+		if rule.Escalate.MaxRepeats > 0 {
+			maxRepeats = rule.Escalate.MaxRepeats
+		}
+	}
+	if existing == nil {
+		ticket := &domain.Ticket{
+			PublicID: a.ids.New(), OwnerID: ing.OwnerID, IngestID: ing.ID,
+			Fingerprint: fingerprint, Source: ev.Source, Status: domain.StatusFiring,
+			Severity: ev.Severity, Title: ev.Title, LastMessage: content,
+			FirstSeenAt: now, LastNotifiedAt: now,
+			EscalateTargets: escTargets, EscalateAfterMin: escAfter, EscalateMax: maxRepeats,
+		}
+		if err := a.tickets.Create(ctx, ticket); err != nil {
+			return "", err
+		}
+		return ticket.PublicID, nil
+	}
+	existing.Status = domain.StatusFiring
+	existing.ResolvedAt = nil
+	existing.LastNotifiedAt = now
+	existing.LastMessage = content
+	existing.Severity = ev.Severity
+	existing.Title = ev.Title
+	existing.EscalateTargets = escTargets
+	existing.EscalateAfterMin = escAfter
+	existing.EscalateMax = maxRepeats
+	if err := a.tickets.Update(ctx, existing); err != nil {
+		return "", err
+	}
+	return existing.PublicID, nil
+}
+
+// renderFor 模板优先级：query 覆盖 > 规则/默认模板 > source 内置模板。
+func (a *App) renderFor(ctx context.Context, ownerID, override, templateID, defaultTmpl string, vars map[string]string) (string, error) {
+	id := firstNonEmpty(override, templateID)
+	if id == "" {
+		anyVars := toStringAny(vars)
+		return a.renderer.RenderText(ctx, defaultTmpl, anyVars)
+	}
+	anyVars := toStringAny(vars)
+	return a.renderer.RenderByID(ctx, ownerID, id, anyVars)
+}
+
+func (a *App) deliverTo(ctx context.Context, ownerID string, channels []string, content string) int {
+	delivered := 0
+	for _, ch := range channels {
+		if err := a.deliver.QuickEnqueue(ctx, ownerID, ch, content); err != nil {
+			continue
+		}
+		delivered++
+	}
+	return delivered
+}
+
+func pickTemplateID(actionTmpl, defaultTmpl string) string {
+	if actionTmpl != "" {
+		return actionTmpl
+	}
+	return defaultTmpl
+}
+
+func deliveredReason(delivered, targets int) string {
+	if delivered == targets {
+		return ""
+	}
+	return fmt.Sprintf("delivered %d/%d channels", delivered, targets)
+}
+
+func copyVars(in map[string]string) map[string]string {
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func toStringAny(in map[string]string) map[string]any {
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}

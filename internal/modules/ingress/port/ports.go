@@ -8,10 +8,10 @@ import (
 )
 
 type IngestFilter struct {
-	OwnerID string
-	All     bool
-	Status  string
-	Page    int
+	OwnerID  string
+	All      bool
+	Status   string
+	Page     int
 	PageSize int
 }
 
@@ -46,4 +46,31 @@ type TicketRepository interface {
 	Resolve(ctx context.Context, id uint64, now time.Time) error
 	EscalateDue(ctx context.Context, before time.Time, now time.Time, limit int) ([]*domain.Ticket, error)
 	MarkEscalated(ctx context.Context, id uint64, now time.Time) error
+}
+
+// SourceParser 单个 source 载荷解析器（由 adapter/source 实现）。
+type SourceParser interface {
+	Parse(raw []byte) (domain.Event, error)
+}
+
+// SourceRegistry 按 source 名取解析器。
+type SourceRegistry interface {
+	Get(source string) (SourceParser, bool)
+}
+
+// Renderer 模板渲染（template app 适配）。
+type Renderer interface {
+	RenderByID(ctx context.Context, ownerID, publicID string, vars map[string]any) (string, error)
+	RenderText(ctx context.Context, content string, vars map[string]any) (string, error)
+}
+
+// Deliverer 出站投递（delivery app 适配，内容直发）。
+type Deliverer interface {
+	QuickEnqueue(ctx context.Context, ownerID, channelPublicID, content string) error
+}
+
+// OwnershipChecker 保存期归属校验（channel/template app 适配）。
+type OwnershipChecker interface {
+	ValidateChannel(ctx context.Context, ownerID, publicID string) error
+	ValidateTemplate(ctx context.Context, ownerID, publicID string) error
 }
