@@ -27,6 +27,13 @@ import (
 	deliveryapp "github.com/yi-nology/octopus-v2/internal/modules/delivery/app"
 	"github.com/yi-nology/octopus-v2/internal/modules/delivery/domain"
 	deliveryhttp "github.com/yi-nology/octopus-v2/internal/modules/delivery/transport/http"
+	ingressdelivery "github.com/yi-nology/octopus-v2/internal/modules/ingress/adapter/delivery"
+	ingressmysql "github.com/yi-nology/octopus-v2/internal/modules/ingress/adapter/mysql"
+	ingresssource "github.com/yi-nology/octopus-v2/internal/modules/ingress/adapter/source"
+	ingressvalidate "github.com/yi-nology/octopus-v2/internal/modules/ingress/adapter/validate"
+	ingressworker "github.com/yi-nology/octopus-v2/internal/modules/ingress/adapter/worker"
+	ingressapp "github.com/yi-nology/octopus-v2/internal/modules/ingress/app"
+	ingresshttp "github.com/yi-nology/octopus-v2/internal/modules/ingress/transport/http"
 	templatemysql "github.com/yi-nology/octopus-v2/internal/modules/template/adapter/mysql"
 	templateapp "github.com/yi-nology/octopus-v2/internal/modules/template/app"
 	templatehttp "github.com/yi-nology/octopus-v2/internal/modules/template/transport/http"
@@ -34,6 +41,7 @@ import (
 	"github.com/yi-nology/octopus-v2/internal/platform/config"
 	"github.com/yi-nology/octopus-v2/internal/platform/database"
 	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
+	"github.com/yi-nology/octopus-v2/internal/platform/keyedlimiter"
 	botwasm "github.com/yi-nology/octopus-v2/pkg/botplugin/wasm"
 )
 
@@ -87,6 +95,16 @@ func main() {
 			MaxAttempts: cfg.Outbox.MaxAttempts, Base: time.Second, Max: 5 * time.Minute,
 		})
 
+	ingestRepo := ingressmysql.NewIngestRepository(db)
+	ingestTicketRepo := ingressmysql.NewTicketRepository(db)
+	ingressApp := ingressapp.New(ingestRepo, ingestTicketRepo,
+		ingresssource.NewRegistry(ingresssource.Prometheus{}, ingresssource.Zeus{}, ingresssource.Agent{}),
+		templateApp, ingressdelivery.NewDeliverer(deliveryApp),
+		ingressvalidate.NewChecker(channelApp, templateApp),
+		id.NewULID(), clock.System{})
+	ingestLimiter := keyedlimiter.New[string](20, 120,
+		keyedlimiter.WithMaxEntries(10000, 60), keyedlimiter.WithIdleTTL(10*time.Minute))
+
 	h := httpserver.New(cfg.Server)
 	h.Use(auth.Middleware(cfg.Auth))
 	h.Use(mwmetrics.NewPrometheusMetrics(mwmetrics.PrometheusConfig{
@@ -97,6 +115,7 @@ func main() {
 	channelhttp.New(channelApp, catalog).Register(h)
 	templatehttp.New(templateApp).Register(h)
 	deliveryhttp.New(deliveryApp).Register(h)
+	ingresshttp.New(ingressApp).WithRateLimiter(ingestLimiter).Register(h)
 
 	h.GET("/healthz", func(_ context.Context, c *app.RequestContext) {
 		httpserver.OK(c, map[string]string{"status": "ok"})
@@ -117,6 +136,8 @@ func main() {
 	defer stop()
 	w := worker.New(deliveryApp, deliveryRepo, cfg.Outbox, clock.System{})
 	async.Supervise(ctx, w.Run, async.WithTask("outbox-worker"))
+	escalateW := ingressworker.NewEscalateWorker(ingressApp, 30*time.Second)
+	async.Supervise(ctx, escalateW.Run, async.WithTask("escalate-worker"))
 
 	h.Spin()
 }
