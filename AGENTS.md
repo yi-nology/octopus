@@ -37,6 +37,8 @@ internal/modules/ingress    ingest endpoints / routing rules / alert tickets / e
 internal/modules/agent      agent session state machine / HTTP confirm / token-gated ack / reminder worker
 internal/modules/inbox      inbox items / digest configs / digest worker
 internal/modules/subscriber    subscriber preferences / quiet window / subscriber->channel resolve
+internal/modules/apikey     API keys (sha256-only storage) / APIKeyAuth middleware / management API
+internal/modules/ext           integrator surface: /api/v1/ext/send/quick + /ext/agent/ack
 pkg/botplugin            manifest/message/ABI types
 pkg/botplugin/wasm       wazero host: loader, pool, ABI, HTTP imports, guard
 sdk/go/botplugin         plugin-side SDK; exports the ABI
@@ -57,6 +59,17 @@ imports `modules`; bot plugins never import `internal/...`.
   dev user) -> 401.
 - `/healthz`, `/readyz`, `/metrics` skip identity.
 - Non-admin scope is `owner_id`; admin is `auth.admin_role_ids`.
+
+## API keys / ext surface（P4）
+
+- Plaintext keys are returned once at creation; DB stores sha256 only, with an
+  `ok_`+9hex prefix column for O(1) candidate lookup. Hash compare uses
+  `hmac.Equal` (constant time); missing/disabled keys share one 401 semantics.
+- `APIKeyAuth` middleware strips inbound `X-Auth-*` headers BEFORE injecting
+  the key owner identity (free-auth paths are client-forgeable); per-key token
+  bucket (rate_limit_per_min, default 60, burst 10) returns 429+Retry-After.
+- `/api/v1/ext/*` is auth-free at the gateway layer (skip prefix) and protected
+  solely by the middleware; last_used_at write-back is throttled to 60s.
 
 ## Inbox & subscribers（P3）
 

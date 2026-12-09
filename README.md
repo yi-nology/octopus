@@ -8,6 +8,7 @@
 - **P1（已落地）**：告警接入 + 路由规则 —— `ingests` 接入端点（prometheus / zeus / agent，免身份 token 入口 + 按 token 限速）、声明式路由规则（match / silence / enrich / dedup / actions / escalate，expr 表达式）、`alert_tickets` 工单（去重抑制计数、升级链快照、手动关单）、升级 worker。
 - **P2（已落地）**：agent 通知闭环 —— `agent_sessions` 会话状态机（running / waiting_permission / waiting_input / done / error，session_id 聚合）、待确认通知自动追加确认提示行、HTTP 确认（approve / deny / done）、agent 侧 ack 轮询回传、待确认提醒 worker。IM 指令确认依赖双向 bot（receive ABI），随入向 bot 批次落地。
 - **P3（已落地）**：站内收件箱 + 订阅偏好 + digest —— `inbox_items`（每条实际投递事件落箱，unread/source/priority 过滤、单条/全部已读、未读数）、`subscribers` 订阅偏好（偏好通道、来源过滤、免打扰窗口跨午夜、urgent 直通；规则动作 `subscribers: ["uid"]` 与直连通道合并去重）、digest 定时摘要（`digest_configs` + 内置 hourly worker 聚合未消化行 → 摘要出站 → 标记；发送失败不标记下轮重聚合）。
+- **P4（已落地）**：集成方 API Key —— `api_keys` 只存 sha256（`ok_` 前缀索引定位），明文仅创建响应返回一次；`X-API-Key`/`Bearer ok_…` 鉴权中间件（先剥伪造 X-Auth 头、常数时间比对、无效/停用同一 401、按 key 令牌桶 429+Retry-After、注入归属人身份、last_used_at 60s 节流回写）；`/api/v1/ext/send/quick` 与 `/api/v1/ext/agent/ack` 使用面。
 
 ## 5 分钟跑通（本地，SQLite）
 
@@ -59,6 +60,10 @@ curl -s localhost:8080/api/v1/bots | jq
 | PATCH/DELETE | `/api/v1/subscribers/{uid}` | 更新/删除 |
 | GET/POST | `/api/v1/digests` | digest 配置 CRUD |
 | GET/PATCH/DELETE | `/api/v1/digests/{id}` | 详情/更新/删除（owner scope） |
+| GET/POST | `/api/v1/apikeys` | API Key 列表 / 创建（明文一次性返回） |
+| PATCH/DELETE | `/api/v1/apikeys/{id}` | 名称/配额/启停 / 删除（owner scope） |
+| POST | `/api/v1/ext/send/quick` | **X-API-Key** 免模板直发，202 |
+| GET | `/api/v1/ext/agent/ack?session_id=` | **X-API-Key** ack 轮询 |
 | GET | `/healthz`、`/readyz`、`/metrics` | 存活 / 就绪 / Prometheus |
 
 ## 告警接入
@@ -79,6 +84,18 @@ curl -X POST localhost:8080/api/v1/ingests -H 'Content-Type: application/json' -
 ```
 
 推入按声明顺序取首条命中规则；未命中回退默认规则（targets + severity_filter + ignore_resolved）。每条 firing 事件按 ingest+fingerprint 建工单，去重窗口内重复只累计抑制数；恢复事件按指纹关单；升级 worker 30s 巡检超期未恢复工单，带 `⏰ [升级提醒 xN]` 前缀重发，限次。
+
+## 集成方接入（API Key）
+
+```bash
+# 1. 管理面建 key（明文只在响应里出现一次）
+KEY=$(curl -s -X POST localhost:8080/api/v1/apikeys -H 'Content-Type: application/json'   -d '{"name":"ci","rate_limit_per_min":120}' | jq -r '.data.secret')
+
+# 2. 集成方免 JWT 调用（身份即 key 归属人，scope 与登录用户一致）
+curl -X POST localhost:8080/api/v1/ext/send/quick   -H "X-API-Key: $KEY" -H 'Content-Type: application/json'   -d '{"channel_id":"<channel-public-id>","content":"build passed"}'
+```
+
+无效/停用 key 统一 401；超出 key 配额 429 + Retry-After；agent hooks 可改用 `X-API-Key` 轮询 `/api/v1/ext/agent/ack`。
 
 ## Agent 通知闭环
 
