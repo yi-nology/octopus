@@ -45,8 +45,7 @@ func (testChecker) ValidateChannel(context.Context, string, string) error  { ret
 func (testChecker) ValidateTemplate(context.Context, string, string) error { return nil }
 
 type harness struct {
-	h    *server.Hertz
-	deli *testDeliverer
+	h *server.Hertz
 }
 
 func newHarness(t *testing.T, perMin, burst int) *harness {
@@ -61,8 +60,6 @@ func newHarness(t *testing.T, perMin, burst int) *harness {
 	h := httpserver.New(config.ServerConfig{Addr: ":0"})
 	h.Use(auth.Middleware(config.AuthConfig{DevUserID: "u1", AdminRoleIDs: []string{"1"}}))
 	limiter := keyedlimiter.New[string](burst, perMin, keyedlimiter.WithMaxEntries(10000, 60))
-	deli := &testDeliverer{}
-	_ = deli
 	New(a).WithRateLimiter(limiter).Register(h)
 	return &harness{h: h}
 }

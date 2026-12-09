@@ -4,8 +4,8 @@
 
 ## 当前状态
 
-- **Plan 1（已落地）**：config / SQLite+MySQL / HTTP 包络 / X-Auth-* 身份 / channel / template / delivery outbox / OpenAPI / E2E。
-- **Plan 2（已落地）**：WASM bot runtime（wazero）+ Go SDK + `webhook` / `feishu_bot` / `telegram` / `onebot` 四个插件；生产路径已从静态 catalog / noop notifier 切到 WASM host。
+- **P0（已落地）**：config / SQLite+MySQL / HTTP 包络 / X-Auth-* 身份 / channel / template / delivery outbox / WASM bot runtime + SDK + `webhook` / `feishu_bot` / `telegram` / `onebot` 四个插件 / OpenAPI / E2E。
+- **P1（已落地）**：告警接入 + 路由规则 —— `ingests` 接入端点（prometheus / zeus / agent，免身份 token 入口 + 按 token 限速）、声明式路由规则（match / silence / enrich / dedup / actions / escalate，expr 表达式）、`alert_tickets` 工单（去重抑制计数、升级链快照、手动关单）、升级 worker。
 
 ## 5 分钟跑通（本地，SQLite）
 
@@ -37,8 +37,35 @@ curl -s localhost:8080/api/v1/bots | jq
 | POST/GET | `/api/v1/templates` | 建模板 / 列表 |
 | GET/PATCH/DELETE | `/api/v1/templates/{id}` | 详情 / 更新 / 归档 |
 | POST | `/api/v1/sends` | 入队发送，202 |
+| POST | `/api/v1/sends/quick` | 免模板直发，202 |
 | GET | `/api/v1/sends/{id}` | job + attempts |
+| POST/GET | `/api/v1/ingests` | 接入端点 CRUD（token 建档时一次性返回） |
+| GET/PATCH/DELETE | `/api/v1/ingests/{id}` | 详情（含接入地址）/ 更新 / 归档 |
+| POST | `/api/v1/ingests/{id}/rotate-token` | 轮换接入凭证 |
+| POST | `/api/v1/ingest/{token}` | **免身份**推入（Alertmanager webhook 指向这里），202 |
+| GET | `/api/v1/tickets` | 告警工单列表（status/source/ingest_id 过滤） |
+| GET | `/api/v1/tickets/{id}` | 工单详情 |
+| POST | `/api/v1/tickets/{id}/resolve` | 手动关单 |
 | GET | `/healthz`、`/readyz`、`/metrics` | 存活 / 就绪 / Prometheus |
+
+## 告警接入
+
+Alertmanager 配置 webhook_configs 指向接入端点即可：
+
+```bash
+# 建接入端点（目标通道 / 规则见 api/openapi 与 spec）
+curl -X POST localhost:8080/api/v1/ingests -H 'Content-Type: application/json' -d '{
+  "name": "am-prod", "source": "prometheus",
+  "config": {"targets": ["<channel-public-id>"],
+    "rules": [{"name": "crit", "match": {"severity": ["critical"]},
+      "dedup": {"group_by": ["alertname","instance"], "window_seconds": 300},
+      "actions": [{"channels": ["<channel-public-id>"]}],
+      "escalate": {"after_minutes": 30, "channels": ["<channel-public-id>"], "max_repeats": 3}}]}
+}'
+# 响应里的 token 拼成 webhook 地址：http://<host>/api/v1/ingest/<token>
+```
+
+推入按声明顺序取首条命中规则；未命中回退默认规则（targets + severity_filter + ignore_resolved）。每条 firing 事件按 ingest+fingerprint 建工单，去重窗口内重复只累计抑制数；恢复事件按指纹关单；升级 worker 30s 巡检超期未恢复工单，带 `⏰ [升级提醒 xN]` 前缀重发，限次。
 
 ## Bot 插件（WASM）
 

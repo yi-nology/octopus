@@ -33,6 +33,7 @@ internal/platform        config / database / httpserver / auth
 internal/modules/channel    domain/app/port/adapter/transport (vertical slice)
 internal/modules/template   domain/app/port/adapter/transport
 internal/modules/delivery   domain/app/port/adapter/transport + outbox worker
+internal/modules/ingress    ingest endpoints / routing rules / alert tickets / escalate worker
 pkg/botplugin            manifest/message/ABI types
 pkg/botplugin/wasm       wazero host: loader, pool, ABI, HTTP imports, guard
 sdk/go/botplugin         plugin-side SDK; exports the ABI
@@ -53,6 +54,18 @@ imports `modules`; bot plugins never import `internal/...`.
   dev user) -> 401.
 - `/healthz`, `/readyz`, `/metrics` skip identity.
 - Non-admin scope is `owner_id`; admin is `auth.admin_role_ids`.
+
+## Ingress（P1）
+
+- `POST /api/v1/ingest/{token}` is auth-free (token is the credential); keyed
+  token-bucket rate limit (120/min, burst 20) returns 429 + Retry-After.
+- Routing rules live as JSON on the ingest row: first matching rule wins, fall
+  back to implicit default (targets + severity_filter + ignore_resolved).
+- Ownership of referenced channels/templates is validated at save time;
+  delivery runs as system identity.
+- `alert_tickets` unique per (ingest_id, fingerprint); dedup suppression is an
+  atomic counter; escalate worker re-sends `last_message` with a prefix, bounded
+  by max_repeats.
 
 ## Data / delivery invariants
 
