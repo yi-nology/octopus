@@ -26,7 +26,8 @@ func Middleware(cfg config.AuthConfig) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
 		path := string(c.Request.URI().Path())
 		if path == "/healthz" || path == "/readyz" || path == "/metrics" ||
-			strings.HasPrefix(path, "/api/v1/ingest/") {
+			strings.HasPrefix(path, "/api/v1/ingest/") ||
+			strings.HasPrefix(path, "/api/v1/ext/") {
 			// 探活与免身份接入端点：token 即凭证，无 X-Auth-* 身份
 			c.Next(ctx)
 			return
