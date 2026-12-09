@@ -2,11 +2,13 @@ package http
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 
 	"github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
 	deliveryapp "github.com/yi-nology/octopus-v2/internal/modules/delivery/app"
 	"github.com/yi-nology/octopus-v2/internal/platform/auth"
 	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
@@ -21,6 +23,7 @@ func New(a *deliveryapp.App) *Handler { return &Handler{app: a} }
 func (h *Handler) Register(r *server.Hertz) {
 	r.POST("/api/v1/sends", h.enqueue)
 	r.POST("/api/v1/sends/quick", h.enqueueQuick)
+	r.GET("/api/v1/sends", h.list)
 	r.GET("/api/v1/sends/:id", h.get)
 }
 
@@ -67,6 +70,16 @@ func (h *Handler) enqueueQuick(ctx context.Context, c *app.RequestContext) {
 	httpserver.Accepted(c, dto)
 }
 
+func (h *Handler) list(ctx context.Context, c *app.RequestContext) {
+	p, sz := paginationPage(c)
+	result, err := h.app.ListJobs(ctx, ownerFor(c), c.Query("status"), kernelPagination(p, sz))
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, result)
+}
+
 func (h *Handler) get(ctx context.Context, c *app.RequestContext) {
 	detail, err := h.app.Get(ctx, ownerFor(c), c.Param("id"))
 	if err != nil {
@@ -82,4 +95,19 @@ func ownerFor(c *app.RequestContext) string {
 		return ""
 	}
 	return id.UserID
+}
+
+func kernelPagination(p, sz int) pagination.Page {
+	return pagination.New(p, sz)
+}
+
+func paginationPage(c *app.RequestContext) (page, size int) {
+	page, size = 1, 20
+	if v, err := strconv.Atoi(c.Query("page")); err == nil && v > 0 {
+		page = v
+	}
+	if v, err := strconv.Atoi(c.Query("page_size")); err == nil && v > 0 && v <= 200 {
+		size = v
+	}
+	return page, size
 }

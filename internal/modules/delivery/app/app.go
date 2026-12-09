@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
+
 	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
 	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
 	"github.com/yi-nology/octopus-v2/internal/kernel/id"
@@ -149,6 +151,22 @@ func (a *App) ProcessJob(ctx context.Context, id uint64) error {
 	}
 	next := finish.Add(a.policy.Delay(j.AttemptCount, res.RetryAfter))
 	return a.jobs.ScheduleRetry(ctx, j.ID, next, code, msg)
+}
+
+// ListJobs 发送历史（Sends 页）：owner scope + status 过滤 + 分页。
+func (a *App) ListJobs(ctx context.Context, ownerID string, status string, page pagination.Page) (pagination.Result[JobDTO], error) {
+	rows, total, err := a.jobs.ListByOwner(ctx, ownerID, status, page.Page, page.Size)
+	if err != nil {
+		return pagination.Result[JobDTO]{}, err
+	}
+	items := make([]JobDTO, 0, len(rows))
+	for _, j := range rows {
+		items = append(items, *toJobDTO(j))
+	}
+	return pagination.Result[JobDTO]{
+		Items:      items,
+		Pagination: pagination.Meta{Page: page.Page, PageSize: page.Size, Total: total},
+	}, nil
 }
 
 func (a *App) Get(ctx context.Context, ownerID, publicID string) (*JobDetailDTO, error) {

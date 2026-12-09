@@ -97,6 +97,29 @@ func (r *Repository) GetByIdempotency(ctx context.Context, channelID uint64, key
 	return toJob(m), nil
 }
 
+func (r *Repository) ListByOwner(ctx context.Context, ownerID string, status string, page, pageSize int) ([]*domain.Job, int64, error) {
+	q := r.dbc(ctx).Model(&SendJobModel{})
+	if ownerID != "" {
+		q = q.Where("owner_id = ?", ownerID)
+	}
+	if status != "" {
+		q = q.Where("status = ?", status)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []SendJobModel
+	if err := q.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]*domain.Job, 0, len(rows))
+	for _, m := range rows {
+		out = append(out, toJob(m))
+	}
+	return out, total, nil
+}
+
 func (r *Repository) ClaimNext(ctx context.Context, limit int, now time.Time) ([]*domain.Job, error) {
 	if limit <= 0 {
 		limit = 20

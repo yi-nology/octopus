@@ -28,6 +28,7 @@ type JobRepository interface {
 	GetByID(ctx context.Context, id uint64) (*domain.Job, error)
 	GetByPublicID(ctx context.Context, ownerID, publicID string) (*domain.Job, error)
 	GetByIdempotency(ctx context.Context, channelID uint64, key string) (*domain.Job, error)
+	ListByOwner(ctx context.Context, ownerID string, status string, page, pageSize int) ([]*domain.Job, int64, error)
 	ClaimNext(ctx context.Context, limit int, now time.Time) ([]*domain.Job, error)
 	MarkSucceeded(ctx context.Context, id uint64, now time.Time) error
 	MarkFailed(ctx context.Context, id uint64, now time.Time, code, msg string) error

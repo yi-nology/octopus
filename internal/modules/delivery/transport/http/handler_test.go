@@ -105,3 +105,12 @@ func TestQuickSend(t *testing.T) {
 	require.Equal(t, 202, resp.Code, resp.Body.String())
 	require.Contains(t, resp.Body.String(), `"status":"pending"`)
 }
+
+func TestListJobs(t *testing.T) {
+	h := newTestHandler(t)
+	performJSON(t, h, "POST", "/api/v1/sends/quick", `{"channel_id":"01JC","content":"one"}`)
+	performJSON(t, h, "POST", "/api/v1/sends/quick", `{"channel_id":"01JC","content":"two"}`)
+	resp := ut.PerformRequest(h.Engine, "GET", "/api/v1/sends?status=pending&page=1&page_size=10", nil)
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), `"total":2`)
+}

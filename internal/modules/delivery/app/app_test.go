@@ -31,6 +31,9 @@ func (f *fakeJobs) GetByPublicID(context.Context, string, string) (*domain.Job, 
 func (f *fakeJobs) GetByIdempotency(context.Context, uint64, string) (*domain.Job, error) {
 	return f.job, nil
 }
+func (f *fakeJobs) ListByOwner(context.Context, string, string, int, int) ([]*domain.Job, int64, error) {
+	return []*domain.Job{f.job}, 1, nil
+}
 func (f *fakeJobs) ClaimNext(context.Context, int, time.Time) ([]*domain.Job, error) {
 	return nil, nil
 }
