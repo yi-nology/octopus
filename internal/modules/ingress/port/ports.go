@@ -81,3 +81,9 @@ type SessionHook interface {
 	PrepareAgentNotification(ctx context.Context, ownerID string, rule *domain.Rule,
 		ev domain.Event, content string, now time.Time) (string, string, error)
 }
+
+// SubscriberResolver 订阅人 → 通道集合解析（subscriber app 实现）。
+// 未知/停用订阅人由实现侧静默跳过；urgent 无视免打扰由实现侧判断。
+type SubscriberResolver interface {
+	Resolve(ctx context.Context, subscriberUIDs []string, source, priority string, now time.Time) []string
+}

@@ -372,3 +372,46 @@ func dedupFp() string {
 		"alertname": "HighCPU", "instance": "i1",
 	}, "")
 }
+
+type fakeSubscribers struct{}
+
+func (fakeSubscribers) Resolve(_ context.Context, uids []string, _ string, _ string, _ time.Time) []string {
+	var out []string
+	for _, uid := range uids {
+		out = append(out, "sub-"+uid)
+	}
+	return out
+}
+
+func TestRuleActionSubscribersMerged(t *testing.T) {
+	cfg := domain.Config{Rules: []domain.Rule{{
+		Match:   domain.RuleMatch{},
+		Actions: []domain.RuleAction{{Channels: []string{"01JC1"}, Subscribers: []string{"alice", "bob"}}},
+	}}}
+	kit := newKit(ingestWith(cfg), promEvent(domain.StatusFiring))
+	kit.app = kit.app.WithSubscriberResolver(fakeSubscribers{})
+	res, err := kit.app.HandleIngest(context.Background(), "tok", "", nil)
+	require.NoError(t, err)
+	require.True(t, res.Accepted)
+	// 直连 01JC1 + 订阅人解析 sub-alice/sub-bob，去重后 3 通道
+	require.Equal(t, 3, res.Delivered)
+	chs := map[string]bool{}
+	for _, s := range kit.deliver.sent {
+		chs[s.ch] = true
+	}
+	require.True(t, chs["01JC1"])
+	require.True(t, chs["sub-alice"])
+	require.True(t, chs["sub-bob"])
+}
+
+func TestSubscribersSkippedWithoutResolver(t *testing.T) {
+	cfg := domain.Config{Rules: []domain.Rule{{
+		Match:   domain.RuleMatch{},
+		Actions: []domain.RuleAction{{Subscribers: []string{"alice"}}},
+	}}}
+	kit := newKit(ingestWith(cfg), promEvent(domain.StatusFiring))
+	res, err := kit.app.HandleIngest(context.Background(), "tok", "", nil)
+	require.NoError(t, err)
+	require.False(t, res.Accepted)
+	require.Contains(t, res.Reason, "no routing action delivered")
+}

@@ -57,9 +57,10 @@ type RuleMatch struct {
 }
 
 type RuleAction struct {
-	If         string   `json:"if,omitempty"`
-	Channels   []string `json:"channels,omitempty"`
-	TemplateID string   `json:"template_id,omitempty"`
+	If          string   `json:"if,omitempty"`
+	Channels    []string `json:"channels,omitempty"`
+	Subscribers []string `json:"subscribers,omitempty"` // 订阅人 uid：按偏好解析为通道集合，与 Channels 合并去重
+	TemplateID  string   `json:"template_id,omitempty"`
 }
 
 type RuleDedup struct {

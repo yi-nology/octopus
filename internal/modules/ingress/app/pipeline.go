@@ -149,7 +149,8 @@ func (a *App) rulePipeline(ctx context.Context, ing *domain.Ingest, rule *domain
 		if firstContent == "" {
 			firstContent = content
 		}
-		delivered += a.deliverTo(ctx, ing.OwnerID, action.Channels, content)
+		channels := a.resolveChannels(ctx, action, ev, vars, now)
+		delivered += a.deliverTo(ctx, ing.OwnerID, channels, content)
 	}
 	if delivered == 0 {
 		return &IngestResult{Reason: "no routing action delivered"}, nil
@@ -234,6 +235,27 @@ func (a *App) deliverTo(ctx context.Context, ownerID string, channels []string, 
 		delivered++
 	}
 	return delivered
+}
+
+// resolveChannels 动作目标通道：直连 channels ∪ 订阅人解析结果（去重）。
+func (a *App) resolveChannels(ctx context.Context, action *domain.RuleAction, ev domain.Event,
+	vars map[string]string, now time.Time) []string {
+	out := append([]string(nil), action.Channels...)
+	if len(action.Subscribers) == 0 || a.subscribers == nil {
+		return out
+	}
+	seen := map[string]bool{}
+	for _, ch := range out {
+		seen[ch] = true
+	}
+	priority := firstNonEmpty(vars["priority"], ev.Severity)
+	for _, ch := range a.subscribers.Resolve(ctx, action.Subscribers, ev.Source, priority, now) {
+		if !seen[ch] {
+			seen[ch] = true
+			out = append(out, ch)
+		}
+	}
+	return out
 }
 
 func pickTemplateID(actionTmpl, defaultTmpl string) string {

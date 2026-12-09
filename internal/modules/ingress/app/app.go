@@ -41,15 +41,16 @@ type IngestDTO struct {
 }
 
 type App struct {
-	ingests  port.IngestRepository
-	tickets  port.TicketRepository
-	sources  port.SourceRegistry
-	renderer port.Renderer
-	deliver  port.Deliverer
-	checker  port.OwnershipChecker
-	sessions port.SessionHook
-	ids      id.Generator
-	clock    clock.Clock
+	ingests     port.IngestRepository
+	tickets     port.TicketRepository
+	sources     port.SourceRegistry
+	renderer    port.Renderer
+	deliver     port.Deliverer
+	checker     port.OwnershipChecker
+	sessions    port.SessionHook
+	subscribers port.SubscriberResolver
+	ids         id.Generator
+	clock       clock.Clock
 }
 
 func New(ingests port.IngestRepository, tickets port.TicketRepository, sources port.SourceRegistry,
@@ -64,6 +65,12 @@ func New(ingests port.IngestRepository, tickets port.TicketRepository, sources p
 // WithSessionHook 挂载 agent 会话钩子（agent 模块装配时调用）。
 func (a *App) WithSessionHook(h port.SessionHook) *App {
 	a.sessions = h
+	return a
+}
+
+// WithSubscriberResolver 挂载订阅偏好解析（subscriber 模块装配时调用）。
+func (a *App) WithSubscriberResolver(r port.SubscriberResolver) *App {
+	a.subscribers = r
 	return a
 }
 
