@@ -44,7 +44,7 @@ web                            go:embed of frontend dist; served via spa.NoRoute
 pkg/botplugin            manifest/message/ABI types
 pkg/botplugin/wasm       wazero host: loader, pool, ABI, HTTP imports, guard
 sdk/go/botplugin         plugin-side SDK; exports the ABI
-bots/<name>              bot main packages (init -> Serve)
+bots/<name>              bot main packages (init -> Serve); 13 HTTP bots（P6 批次后）
 tests/e2e                cross-module + WASM E2E
 api/openapi              HTTP contract
 ```
@@ -146,8 +146,11 @@ Guest exports: `bot_manifest`, `bot_validate`, `bot_send`, `bot_alloc`,
 - Host HTTP only http/https; `allow_loopback` requires manifest
   `network: ["loopback"]`; private/link-local/unspecified always denied;
   redirects re-checked, max 3.
-- Plugins are built-in/trusted in P0. Third-party plugins need allowlist +
+- Plugins are built-in/trusted; third-party plugins need allowlist +
   signature + manifest audit before opening.
+- P6 batch added slack/discord/dingtalk_bot/kook/qq_official/line/matrix/
+  mattermost/satori (13 total). email/WS-bots deferred to P7 (guest ABI has no
+  socket host import; bidirectional needs receive ABI).
 
 ## Conventions
 

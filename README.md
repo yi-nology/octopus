@@ -122,6 +122,17 @@ bot 从第一天就是插件：主二进制不包含任何具体通道代码。
 | `feishu_bot` | `webhook_url`, `sign_secret`(password) | public |
 | `telegram` | `bot_token`(password), `chat_id` | public |
 | `onebot` | `api_base`, `access_token`(password), `target_type`, `target_id` | public, loopback |
+| `slack` | `webhook_url` 或 `bot_token`+`channel` | public |
+| `discord` | `webhook_url` 或 `bot_token`+`channel_id` | public |
+| `dingtalk_bot` | `access_token`, `sign_secret`?, `msg_type`? | public |
+| `kook` | `token`, `target_type`, `channel_id`, `msg_type`? | public |
+| `qq_official` | `app_id`, `app_secret`, `target_type`, `target_id`, `msg_id`? | public |
+| `line` | `channel_access_token`, `target_id` | public |
+| `matrix` | `homeserver_url`, `access_token`, `room_id` | public, loopback |
+| `mattermost` | `server_url`, `access_token`, `channel_id` | public |
+| `satori` | `api_base`, `token`, `channel_id` | public, loopback |
+
+未迁移（P7，原因见 `docs/superpowers/specs/2026-12-09-octopus-v2-p6-bots-design.md`）：`email`（WASM guest 无 socket host import，SMTP 需扩 ABI）、`wecom_bot`/`weixin_claw`/`openclaw`（双向长连接，依赖 receive ABI）、`wechat_mp`/`wechat_app`/`dingtalk_work`/`feishu_app`（token 缓存类应用消息，单独批次）；入向 `prometheus`/`zeus`/`agent` 由 P1 ingress 解析器承载。
 
 - 插件 ABI：`bot_manifest` / `bot_validate` / `bot_send` / `bot_alloc` / `bot_free`，JSON over linear memory。
 - host imports：`http_request` / `http_response_len` / `http_response_read` / `http_response_close` / `log` / `now_ms`。
