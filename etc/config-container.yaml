@@ -6,6 +6,6 @@ database:
   max_idle_conns: 1
 auth: {admin_role_ids: ["1"]}
 encryption: {key: "${OCTOPUS_ENCRYPTION_KEY}"}
-bots: {dir: "/plugins/bots", max_instances: 4, memory_pages: 512, call_timeout: 30s}
+bots: {dir: "/plugins/bots", max_instances: 2, memory_pages: 512, call_timeout: 30s}
 outbox: {interval: 1s, batch_size: 20, max_attempts: 5, stale_after: 5m}
 telemetry: {metrics_addr: ":9090"}
