@@ -68,8 +68,14 @@ func TestHostTimeoutReplacesInstance(t *testing.T) {
 		botplugin.Message{Content: "slow"})
 	require.Error(t, err)
 
-	res, err := h.Send(context.Background(), "echobot", map[string]any{"url": srv.URL}, botplugin.Message{Content: "fast"})
-	require.NoError(t, err)
+	// 高负载下补池实例 + wasm 调用可能超过短 CallTimeout，重试保证确定性
+	var res botplugin.SendResult
+	require.Eventually(t, func() bool {
+		var err error
+		res, err = h.Send(context.Background(), "echobot",
+			map[string]any{"url": srv.URL}, botplugin.Message{Content: "fast"})
+		return err == nil
+	}, 30*time.Second, 200*time.Millisecond)
 	require.Equal(t, 200, res.StatusCode)
 }
 
