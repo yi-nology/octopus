@@ -40,6 +40,9 @@ type fakeTemplates struct{}
 func (fakeTemplates) RenderByID(context.Context, string, string, map[string]any) (string, error) {
 	return "hello", nil
 }
+func (fakeTemplates) RenderText(_ context.Context, content string, _ map[string]any) (string, error) {
+	return content, nil
+}
 
 func newTestHandler(t *testing.T) *server.Hertz {
 	t.Helper()

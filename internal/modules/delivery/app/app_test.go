@@ -85,6 +85,9 @@ type fakeTemplates struct {
 func (f *fakeTemplates) RenderByID(context.Context, string, string, map[string]any) (string, error) {
 	return f.content, f.err
 }
+func (f *fakeTemplates) RenderText(_ context.Context, content string, _ map[string]any) (string, error) {
+	return content, nil
+}
 
 func newApp(jobs *fakeJobs, attempts *fakeAttempts, ch *fakeChannels, tpl *fakeTemplates, n port.Notifier) *App {
 	return New(jobs, attempts, ch, tpl, n, id.NewULID(), clock.System{}, domain.RetryPolicy{
