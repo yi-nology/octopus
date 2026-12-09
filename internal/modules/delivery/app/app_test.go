@@ -177,3 +177,11 @@ func TestGetDetail(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, detail.Attempts, 1)
 }
+
+func TestQuickEnqueueRejectsDisabledChannel(t *testing.T) {
+	ch := &fakeChannels{snap: enabledChannel()}
+	ch.snap.Status = "archived"
+	a := newApp(&fakeJobs{}, &fakeAttempts{}, ch, &fakeTemplates{}, notifier.NewNoop())
+	_, err := a.QuickEnqueue(context.Background(), "u1", "01JC", "hi")
+	require.Equal(t, kerrors.CodeChannelDisabled, kerrors.CodeOf(err))
+}

@@ -20,6 +20,7 @@ func New(a *deliveryapp.App) *Handler { return &Handler{app: a} }
 
 func (h *Handler) Register(r *server.Hertz) {
 	r.POST("/api/v1/sends", h.enqueue)
+	r.POST("/api/v1/sends/quick", h.enqueueQuick)
 	r.GET("/api/v1/sends/:id", h.get)
 }
 
@@ -40,6 +41,25 @@ func (h *Handler) enqueue(ctx context.Context, c *app.RequestContext) {
 		OwnerID: auth.From(c).UserID, ChannelID: req.ChannelID, TemplateID: req.TemplateID,
 		Variables: req.Variables, IdempotencyKey: req.IdempotencyKey,
 	})
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.Accepted(c, dto)
+}
+
+type quickRequest struct {
+	ChannelID string `json:"channel_id"`
+	Content   string `json:"content"`
+}
+
+func (h *Handler) enqueueQuick(ctx context.Context, c *app.RequestContext) {
+	var req quickRequest
+	if err := c.BindJSON(&req); err != nil {
+		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
+		return
+	}
+	dto, err := h.app.QuickEnqueue(ctx, auth.From(c).UserID, req.ChannelID, req.Content)
 	if err != nil {
 		httpserver.Fail(c, err)
 		return

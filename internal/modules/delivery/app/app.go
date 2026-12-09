@@ -91,6 +91,25 @@ func (a *App) Enqueue(ctx context.Context, cmd EnqueueCommand) (*JobDTO, error) 
 	return toJobDTO(j), nil
 }
 
+// QuickEnqueue 免模板直发：内容已由调用方渲染完成（ingress 默认模板/升级重发），
+// 走同一条 outbox 链路，TemplateID 为空。
+func (a *App) QuickEnqueue(ctx context.Context, ownerID, channelPublicID, content string) (*JobDTO, error) {
+	ch, err := a.channels.GetSnapshot(ctx, ownerID, channelPublicID)
+	if err != nil {
+		return nil, err
+	}
+	if ch.Status != "enabled" {
+		return nil, kerrors.New(kerrors.CodeChannelDisabled, "channel is disabled")
+	}
+	now := a.clock.Now()
+	j := domain.NewJob(a.ids.New(), ownerID, ch.ID, "",
+		domain.Payload{Content: content, Format: "text"}, a.policy.MaxAttempts, now)
+	if err := a.jobs.Create(ctx, j); err != nil {
+		return nil, err
+	}
+	return toJobDTO(j), nil
+}
+
 func (a *App) ProcessJob(ctx context.Context, id uint64) error {
 	j, err := a.jobs.GetByID(ctx, id)
 	if err != nil {

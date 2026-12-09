@@ -134,7 +134,17 @@ func (a *App) RenderByID(ctx context.Context, ownerID, publicID string, vars map
 			return "", kerrors.Wrap(kerrors.CodeTemplateRenderFailed, "missing template variable "+name, nil)
 		}
 	}
-	tt, err := template.New("template").Option("missingkey=error").Parse(tpl.Content)
+	return renderContent(tpl.Content, vars)
+}
+
+// RenderText 直接渲染给定模板文本（无 owner scope、无变量声明校验），
+// 供 ingress 默认模板等平台侧内容使用。
+func (a *App) RenderText(_ context.Context, content string, vars map[string]any) (string, error) {
+	return renderContent(content, vars)
+}
+
+func renderContent(content string, vars map[string]any) (string, error) {
+	tt, err := template.New("template").Option("missingkey=error").Parse(content)
 	if err != nil {
 		return "", kerrors.Wrap(kerrors.CodeTemplateRenderFailed, err.Error(), err)
 	}

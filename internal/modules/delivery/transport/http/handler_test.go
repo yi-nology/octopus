@@ -94,3 +94,11 @@ func TestEnqueueIdempotentReplay(t *testing.T) {
 	require.Contains(t, resp1.Body.String(), `"status":"pending"`)
 	require.Contains(t, resp2.Body.String(), `"status":"pending"`)
 }
+
+func TestQuickSend(t *testing.T) {
+	h := newTestHandler(t)
+	resp := performJSON(t, h, "POST", "/api/v1/sends/quick",
+		`{"channel_id":"01JC","content":"raw content"}`)
+	require.Equal(t, 202, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), `"status":"pending"`)
+}
