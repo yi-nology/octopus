@@ -8,3 +8,4 @@ data/
 plugins/bots/*.wasm
 web/dist/*
 !web/dist/.gitkeep
+.gocache/
