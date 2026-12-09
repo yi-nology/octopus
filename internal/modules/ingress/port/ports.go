@@ -87,3 +87,8 @@ type SessionHook interface {
 type SubscriberResolver interface {
 	Resolve(ctx context.Context, subscriberUIDs []string, source, priority string, now time.Time) []string
 }
+
+// InboxRecorder 站内收件箱写入钩子（inbox app 实现）：每条实际投递的事件落一条。
+type InboxRecorder interface {
+	Record(ctx context.Context, ownerID string, ev domain.Event, content string, now time.Time)
+}

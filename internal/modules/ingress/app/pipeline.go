@@ -93,6 +93,9 @@ func (a *App) defaultPipeline(ctx context.Context, ing *domain.Ingest, ev domain
 	}
 	content, sessionID := a.sessionContent(ctx, ing.OwnerID, nil, ev, content, now)
 	delivered := a.deliverTo(ctx, ing.OwnerID, ing.Config.Targets, content)
+	if delivered > 0 {
+		a.recordInbox(ctx, ing.OwnerID, ev, content, now)
+	}
 	return &IngestResult{Accepted: delivered > 0, Delivered: delivered, SessionID: sessionID,
 		Reason: deliveredReason(delivered, len(ing.Config.Targets))}, nil
 }
@@ -155,6 +158,7 @@ func (a *App) rulePipeline(ctx context.Context, ing *domain.Ingest, rule *domain
 	if delivered == 0 {
 		return &IngestResult{Reason: "no routing action delivered"}, nil
 	}
+	a.recordInbox(ctx, ing.OwnerID, ev, firstContent, now)
 
 	// 工单：dedup 与升级链共用工单
 	if rule.Dedup != nil || rule.Escalate != nil {
@@ -235,6 +239,14 @@ func (a *App) deliverTo(ctx context.Context, ownerID string, channels []string, 
 		delivered++
 	}
 	return delivered
+}
+
+// recordInbox 投递成功后落站内收件箱（fire-and-forget）。
+func (a *App) recordInbox(ctx context.Context, ownerID string, ev domain.Event, content string, now time.Time) {
+	if a.inbox == nil {
+		return
+	}
+	a.inbox.Record(ctx, ownerID, ev, content, now)
 }
 
 // resolveChannels 动作目标通道：直连 channels ∪ 订阅人解析结果（去重）。

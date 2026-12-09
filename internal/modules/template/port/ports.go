@@ -25,4 +25,6 @@ type Repository interface {
 
 type Renderer interface {
 	RenderByID(ctx context.Context, ownerID, publicID string, vars map[string]any) (string, error)
+	// RenderText 直接渲染给定模板文本（无 scope、无变量声明校验）。
+	RenderText(ctx context.Context, content string, vars map[string]any) (string, error)
 }

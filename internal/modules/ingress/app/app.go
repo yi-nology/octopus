@@ -49,6 +49,7 @@ type App struct {
 	checker     port.OwnershipChecker
 	sessions    port.SessionHook
 	subscribers port.SubscriberResolver
+	inbox       port.InboxRecorder
 	ids         id.Generator
 	clock       clock.Clock
 }
@@ -71,6 +72,12 @@ func (a *App) WithSessionHook(h port.SessionHook) *App {
 // WithSubscriberResolver 挂载订阅偏好解析（subscriber 模块装配时调用）。
 func (a *App) WithSubscriberResolver(r port.SubscriberResolver) *App {
 	a.subscribers = r
+	return a
+}
+
+// WithInboxRecorder 挂载站内收件箱写入（inbox 模块装配时调用）。
+func (a *App) WithInboxRecorder(r port.InboxRecorder) *App {
+	a.inbox = r
 	return a
 }
 
