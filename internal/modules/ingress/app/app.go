@@ -190,13 +190,9 @@ func (a *App) validateRefs(ctx context.Context, ownerID string, cfg domain.Confi
 }
 
 func toDTO(ing *domain.Ingest) *IngestDTO {
-	token := ing.Token
-	if len(token) > 8 {
-		token = token[:8] + "..."
-	}
 	return &IngestDTO{
 		ID: ing.PublicID, Name: ing.Name, Source: ing.Source, Status: string(ing.Status),
-		TokenMasked: token, Endpoint: ing.EndpointPath(), Config: ing.Config,
+		Endpoint: ing.EndpointPath(), Config: ing.Config,
 		CreatedAt: ing.CreatedAt, UpdatedAt: ing.UpdatedAt,
 	}
 }

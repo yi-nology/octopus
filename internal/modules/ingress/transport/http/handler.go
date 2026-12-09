@@ -1,0 +1,191 @@
+package http
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/cloudwego/hertz/pkg/app/server"
+
+	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
+	ingressapp "github.com/yi-nology/octopus-v2/internal/modules/ingress/app"
+	"github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
+	"github.com/yi-nology/octopus-v2/internal/platform/auth"
+	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
+	"github.com/yi-nology/octopus-v2/internal/platform/keyedlimiter"
+)
+
+type Handler struct {
+	app     *ingressapp.App
+	limiter *keyedlimiter.Registry[string]
+}
+
+func New(a *ingressapp.App) *Handler {
+	return &Handler{app: a}
+}
+
+// WithRateLimiter 挂载按 token 的入站限速（ingest 端点用）。
+func (h *Handler) WithRateLimiter(r *keyedlimiter.Registry[string]) *Handler {
+	h.limiter = r
+	return h
+}
+
+func (h *Handler) Register(r *server.Hertz) {
+	r.POST("/api/v1/ingests", h.create)
+	r.GET("/api/v1/ingests", h.list)
+	r.GET("/api/v1/ingests/:id", h.get)
+	r.PATCH("/api/v1/ingests/:id", h.update)
+	r.DELETE("/api/v1/ingests/:id", h.archive)
+	r.POST("/api/v1/ingests/:id/rotate-token", h.rotateToken)
+	r.POST("/api/v1/ingest/:token", h.ingest)
+	r.GET("/api/v1/tickets", h.listTickets)
+	r.GET("/api/v1/tickets/:id", h.getTicket)
+	r.POST("/api/v1/tickets/:id/resolve", h.resolveTicket)
+}
+
+type ingestWriteRequest struct {
+	Name   string        `json:"name"`
+	Source string        `json:"source"`
+	Config domain.Config `json:"config"`
+}
+
+func (h *Handler) create(ctx context.Context, c *app.RequestContext) {
+	var req ingestWriteRequest
+	if err := c.BindJSON(&req); err != nil {
+		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
+		return
+	}
+	dto, token, err := h.app.CreateIngest(ctx, ingressapp.CreateIngestCommand{
+		OwnerID: auth.From(c).UserID, Name: req.Name, Source: req.Source, Config: req.Config,
+	})
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.Created(c, map[string]any{"ingest": dto, "token": token})
+}
+
+func (h *Handler) list(ctx context.Context, c *app.RequestContext) {
+	id := auth.From(c)
+	page := pagination.New(queryInt(c, "page", 1), queryInt(c, "page_size", 20))
+	result, err := h.app.ListIngests(ctx, id.UserID, id.IsAdmin, c.Query("status"), page)
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, result)
+}
+
+func (h *Handler) get(ctx context.Context, c *app.RequestContext) {
+	dto, err := h.app.GetIngest(ctx, ownerFor(c), c.Param("id"))
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, dto)
+}
+
+func (h *Handler) update(ctx context.Context, c *app.RequestContext) {
+	var req ingestWriteRequest
+	if err := c.BindJSON(&req); err != nil {
+		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
+		return
+	}
+	dto, err := h.app.UpdateIngest(ctx, ingressapp.UpdateIngestCommand{
+		OwnerID: ownerFor(c), PublicID: c.Param("id"), Name: req.Name, Config: req.Config,
+	})
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, dto)
+}
+
+func (h *Handler) archive(ctx context.Context, c *app.RequestContext) {
+	if err := h.app.ArchiveIngest(ctx, ownerFor(c), c.Param("id")); err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, nil)
+}
+
+func (h *Handler) rotateToken(ctx context.Context, c *app.RequestContext) {
+	token, err := h.app.RotateToken(ctx, ownerFor(c), c.Param("id"))
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, map[string]string{"token": token})
+}
+
+// ingest 免身份入口：token 即凭证。
+func (h *Handler) ingest(ctx context.Context, c *app.RequestContext) {
+	token := c.Param("token")
+	if h.limiter != nil {
+		if wait, ok := h.limiter.AllowWithRetryAfter(token, 0); !ok {
+			c.Header("Retry-After", strconv.Itoa(wait))
+			httpserver.Fail(c, kerrors.New(kerrors.CodeRateLimited, "ingest rate limited"))
+			return
+		}
+	}
+	body := c.Request.Body()
+	if len(body) > 4<<20 {
+		httpserver.Fail(c, kerrors.New(kerrors.CodeInvalidArgument, "request body too large"))
+		return
+	}
+	res, err := h.app.HandleIngest(ctx, token, c.Query("template_id"), body)
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.Accepted(c, res)
+}
+
+func (h *Handler) listTickets(ctx context.Context, c *app.RequestContext) {
+	id := auth.From(c)
+	page := pagination.New(queryInt(c, "page", 1), queryInt(c, "page_size", 20))
+	result, err := h.app.ListTickets(ctx, id.UserID, id.IsAdmin, c.Query("status"), c.Query("source"), c.Query("ingest_id"), page)
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, result)
+}
+
+func (h *Handler) getTicket(ctx context.Context, c *app.RequestContext) {
+	dto, err := h.app.GetTicket(ctx, ownerFor(c), c.Param("id"))
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, dto)
+}
+
+func (h *Handler) resolveTicket(ctx context.Context, c *app.RequestContext) {
+	if err := h.app.ResolveTicket(ctx, ownerFor(c), c.Param("id")); err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, nil)
+}
+
+func ownerFor(c *app.RequestContext) string {
+	id := auth.From(c)
+	if id.IsAdmin {
+		return ""
+	}
+	return id.UserID
+}
+
+func queryInt(c *app.RequestContext, key string, fallback int) int {
+	raw := c.Query(key)
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	return v
+}

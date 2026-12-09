@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
+	"github.com/yi-nology/octopus-v2/internal/modules/ingress/port"
 )
 
 // Parser 单个 source 的载荷解析器。
@@ -16,11 +17,13 @@ type Parser interface {
 	Parse(raw []byte) (domain.Event, error)
 }
 
-// Registry 按 source 名分发。
+// Registry 按 source 名分发；实现 port.SourceRegistry。
 type Registry struct {
 	items map[string]Parser
 	order []string
 }
+
+var _ port.SourceRegistry = (*Registry)(nil)
 
 func NewRegistry(parsers ...Parser) *Registry {
 	r := &Registry{items: map[string]Parser{}}
@@ -35,7 +38,7 @@ func NewRegistry(parsers ...Parser) *Registry {
 	return r
 }
 
-func (r *Registry) Get(source string) (Parser, bool) {
+func (r *Registry) Get(source string) (port.SourceParser, bool) {
 	p, ok := r.items[source]
 	return p, ok
 }
