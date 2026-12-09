@@ -12,6 +12,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/oekit/concurrency/async"
 	hmetrics "github.com/oekit/hertz/metrics"
+	mwmetrics "github.com/oekit/middleware"
 
 	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
 	"github.com/yi-nology/octopus-v2/internal/kernel/id"
@@ -88,6 +89,9 @@ func main() {
 
 	h := httpserver.New(cfg.Server)
 	h.Use(auth.Middleware(cfg.Auth))
+	h.Use(mwmetrics.NewPrometheusMetrics(mwmetrics.PrometheusConfig{
+		Namespace: "octopus", ServiceName: "octopus-v2",
+	}).Middleware())
 	hmetrics.InitAndRegister("octopus-v2", h)
 
 	channelhttp.New(channelApp, catalog).Register(h)

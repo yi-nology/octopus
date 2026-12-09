@@ -3,7 +3,7 @@
 ## Project
 
 Greenfield rewrite of octopus: messaging templates + delivery orchestration.
-Go 1.26.12, Hertz, GORM (MySQL 8 / SQLite), oekit infrastructure, wazero WASM
+Go 1.27.4, Hertz, GORM (MySQL 8 / SQLite), oekit infrastructure, wazero WASM
 bot plugins.
 
 V1 (`/Users/zhangyi/my_project/octopus`) remains the feature reference. This
