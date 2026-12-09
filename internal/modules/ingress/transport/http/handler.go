@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
@@ -16,18 +17,33 @@ import (
 	"github.com/yi-nology/octopus-v2/internal/platform/keyedlimiter"
 )
 
+// AgentAckLookup agent 会话确认结果的扁平查询（agent app 实现）。
+type AgentAckLookup interface {
+	LookupAck(ctx context.Context, ownerID, sessionID string,
+	) (found bool, acked bool, action, by, reason string, at *timeVal, err error)
+}
+
+type timeVal = time.Time
+
 type Handler struct {
 	app     *ingressapp.App
 	limiter *keyedlimiter.Registry[string]
+	ack     AgentAckLookup
 }
 
 func New(a *ingressapp.App) *Handler {
 	return &Handler{app: a}
 }
 
-// WithRateLimiter 挂载按 token 的入站限速（ingest 端点用）。
+// WithRateLimiter 挂载按 token 的入站限速（ingest/ack 端点用）。
 func (h *Handler) WithRateLimiter(r *keyedlimiter.Registry[string]) *Handler {
 	h.limiter = r
+	return h
+}
+
+// WithAgentAck 挂载 agent 会话确认查询。
+func (h *Handler) WithAgentAck(l AgentAckLookup) *Handler {
+	h.ack = l
 	return h
 }
 
@@ -39,6 +55,7 @@ func (h *Handler) Register(r *server.Hertz) {
 	r.DELETE("/api/v1/ingests/:id", h.archive)
 	r.POST("/api/v1/ingests/:id/rotate-token", h.rotateToken)
 	r.POST("/api/v1/ingest/:token", h.ingest)
+	r.GET("/api/v1/ingest/:token/agent/ack", h.agentAck)
 	r.GET("/api/v1/tickets", h.listTickets)
 	r.GET("/api/v1/tickets/:id", h.getTicket)
 	r.POST("/api/v1/tickets/:id/resolve", h.resolveTicket)
@@ -140,6 +157,46 @@ func (h *Handler) ingest(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	httpserver.Accepted(c, res)
+}
+
+// agentAck agent 侧回传轮询：token 即凭证；404=会话不存在，ack=null=尚未确认。
+func (h *Handler) agentAck(ctx context.Context, c *app.RequestContext) {
+	if h.ack == nil {
+		httpserver.Fail(c, kerrors.New(kerrors.CodeInternal, "agent ack not configured"))
+		return
+	}
+	token := c.Param("token")
+	if h.limiter != nil {
+		if wait, ok := h.limiter.AllowWithRetryAfter(token, 0); !ok {
+			c.Header("Retry-After", strconv.Itoa(wait))
+			httpserver.Fail(c, kerrors.New(kerrors.CodeRateLimited, "ack rate limited"))
+			return
+		}
+	}
+	ing, err := h.app.IngestByToken(ctx, token)
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	sessionID := c.Query("session_id")
+	if sessionID == "" {
+		httpserver.Fail(c, kerrors.New(kerrors.CodeInvalidArgument, "session_id is required"))
+		return
+	}
+	found, acked, action, by, reason, at, err := h.ack.LookupAck(ctx, ing.OwnerID, sessionID)
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	if !found {
+		httpserver.Fail(c, kerrors.New(kerrors.CodeNotFound, "session not found"))
+		return
+	}
+	out := map[string]any{"session_id": sessionID, "ack": nil}
+	if acked {
+		out["ack"] = map[string]any{"action": action, "by": by, "reason": reason, "at": at}
+	}
+	httpserver.OK(c, out)
 }
 
 func (h *Handler) listTickets(ctx context.Context, c *app.RequestContext) {

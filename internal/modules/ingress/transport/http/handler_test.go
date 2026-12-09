@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/cloudwego/hertz/pkg/common/ut"
@@ -48,6 +49,21 @@ type harness struct {
 	h *server.Hertz
 }
 
+type fakeAck struct{}
+
+func (fakeAck) LookupAck(_ context.Context, ownerID, sessionID string,
+) (bool, bool, string, string, string, *time.Time, error) {
+	switch sessionID {
+	case "missing":
+		return false, false, "", "", "", nil, nil
+	case "acked":
+		at := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+		return true, true, "approve", "alice", "", &at, nil
+	default:
+		return true, false, "", "", "", nil, nil
+	}
+}
+
 func newHarness(t *testing.T, perMin, burst int) *harness {
 	t.Helper()
 	db := testkit.NewSQLite(t)
@@ -60,7 +76,7 @@ func newHarness(t *testing.T, perMin, burst int) *harness {
 	h := httpserver.New(config.ServerConfig{Addr: ":0"})
 	h.Use(auth.Middleware(config.AuthConfig{DevUserID: "u1", AdminRoleIDs: []string{"1"}}))
 	limiter := keyedlimiter.New[string](burst, perMin, keyedlimiter.WithMaxEntries(10000, 60))
-	New(a).WithRateLimiter(limiter).Register(h)
+	New(a).WithRateLimiter(limiter).WithAgentAck(fakeAck{}).Register(h)
 	return &harness{h: h}
 }
 
@@ -217,4 +233,39 @@ func TestIngestUnknownToken(t *testing.T) {
 	h := newHarness(t, 120, 20)
 	resp := performJSON(t, h.h, "POST", "/api/v1/ingest/unknown-token", `{}`)
 	require.Equal(t, 404, resp.Code)
+}
+
+func TestAgentAckEndpoint(t *testing.T) {
+	h := newHarness(t, 120, 20)
+	resp := performJSON(t, h.h, "POST", "/api/v1/ingests",
+		`{"name":"am","source":"agent","config":{}}`)
+	var created struct {
+		Data struct {
+			Token string `json:"token"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+
+	// 404：会话不存在
+	resp = ut.PerformRequest(h.h.Engine, "GET",
+		"/api/v1/ingest/"+created.Data.Token+"/agent/ack?session_id=missing", nil)
+	require.Equal(t, 404, resp.Code, resp.Body.String())
+
+	// 未确认：ack null
+	resp = ut.PerformRequest(h.h.Engine, "GET",
+		"/api/v1/ingest/"+created.Data.Token+"/agent/ack?session_id=pending", nil)
+	require.Equal(t, 200, resp.Code)
+	require.Contains(t, resp.Body.String(), `"ack":null`)
+
+	// 已确认
+	resp = ut.PerformRequest(h.h.Engine, "GET",
+		"/api/v1/ingest/"+created.Data.Token+"/agent/ack?session_id=acked", nil)
+	require.Equal(t, 200, resp.Code)
+	require.Contains(t, resp.Body.String(), `"action":"approve"`)
+	require.Contains(t, resp.Body.String(), `"by":"alice"`)
+
+	// 缺 session_id → 400
+	resp = ut.PerformRequest(h.h.Engine, "GET",
+		"/api/v1/ingest/"+created.Data.Token+"/agent/ack", nil)
+	require.Equal(t, 400, resp.Code)
 }

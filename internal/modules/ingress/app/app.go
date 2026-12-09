@@ -139,6 +139,11 @@ func (a *App) ArchiveIngest(ctx context.Context, ownerID, publicID string) error
 	return a.ingests.Archive(ctx, ownerID, publicID)
 }
 
+// IngestByToken ack 轮询等免身份端点按 token 定位接入端点。
+func (a *App) IngestByToken(ctx context.Context, token string) (*domain.Ingest, error) {
+	return a.ingests.GetByToken(ctx, token)
+}
+
 // RotateToken 轮换接入凭证；返回新明文 token（仅本次可见完整值）。
 func (a *App) RotateToken(ctx context.Context, ownerID, publicID string) (string, error) {
 	ing, err := a.ingests.GetByPublicID(ctx, ownerID, publicID)

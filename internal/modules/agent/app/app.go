@@ -178,6 +178,23 @@ type AckPayload struct {
 	At     *time.Time `json:"at,omitempty"`
 }
 
+// LookupAck 供 ingress token-gated 端点使用的扁平视图：
+// found=false → 会话不存在；acked=false → 尚未确认。
+func (a *App) LookupAck(ctx context.Context, ownerID, sessionID string,
+) (found bool, acked bool, action, by, reason string, at *time.Time, err error) {
+	sess, err := a.repo.FindBySessionID(ctx, ownerID, sessionID)
+	if err != nil {
+		return false, false, "", "", "", nil, err
+	}
+	if sess == nil {
+		return false, false, "", "", "", nil, nil
+	}
+	if sess.AckedAt == nil {
+		return true, false, "", "", "", nil, nil
+	}
+	return true, true, sess.LastAckAction, sess.AckedBy, sess.AckReason, sess.AckedAt, nil
+}
+
 // EscalateTick 待确认提醒巡检：waiting+未 ack+到期 → 重发最近通知（含提示行），限次。
 func (a *App) EscalateTick(ctx context.Context, now time.Time, limit int) (int, error) {
 	due, err := a.repo.ReminderDue(ctx, now, limit)
