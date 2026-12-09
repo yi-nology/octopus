@@ -15,7 +15,7 @@ import (
 func TestLoadAllProductionBots(t *testing.T) {
 	dir := filepath.Join("..", "..", "..", "plugins", "bots")
 	entries, err := filepath.Glob(filepath.Join(dir, "*.wasm"))
-	if err != nil || len(entries) < 17 {
+	if err != nil || len(entries) < 18 {
 		t.Skipf("production bots not built (run script/build_bots.sh): %d found", len(entries))
 	}
 	h, err := New(context.Background(), dir, Options{
@@ -25,7 +25,7 @@ func TestLoadAllProductionBots(t *testing.T) {
 	defer h.Close(context.Background())
 
 	manifests := h.Manifests()
-	require.Len(t, manifests, 17)
+	require.Len(t, manifests, 18)
 	names := map[string]bool{}
 	for _, m := range manifests {
 		require.NoError(t, m.Validate(), m.Name)
@@ -33,7 +33,7 @@ func TestLoadAllProductionBots(t *testing.T) {
 		names[m.Name] = true
 	}
 	for _, want := range []string{"webhook", "feishu_bot", "telegram", "onebot", "slack", "discord",
-		"dingtalk_bot", "kook", "qq_official", "line", "matrix", "mattermost", "satori", "wechat_mp", "wechat_app", "dingtalk_work", "feishu_app"} {
+		"dingtalk_bot", "kook", "qq_official", "line", "matrix", "mattermost", "satori", "wechat_mp", "wechat_app", "dingtalk_work", "feishu_app", "email"} {
 		require.True(t, names[want], "missing "+want)
 	}
 	require.NoError(t, os.Unsetenv("GOOS"))

@@ -75,7 +75,7 @@ jobs:
       - name: build bots
         run: bash script/build_bots.sh
       - name: verify four plugins
-        run: test "$(ls plugins/bots/*.wasm | wc -l)" -eq 17
+        run: test "$(ls plugins/bots/*.wasm | wc -l)" -eq 18
       - uses: actions/upload-artifact@v4
         with:
           name: bots

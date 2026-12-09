@@ -39,6 +39,9 @@ func (h *Host) instantiateHostModule(ctx context.Context) error {
 	b.NewFunctionBuilder().WithFunc(h.httpResponseClose).Export("http_response_close")
 	b.NewFunctionBuilder().WithFunc(h.logMessage).Export("log")
 	b.NewFunctionBuilder().WithFunc(h.nowMS).Export("now_ms")
+	if err := h.registerSMTPImports(ctx); err != nil {
+		return err
+	}
 	_, err := b.Instantiate(ctx)
 	return err
 }
