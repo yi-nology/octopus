@@ -9,12 +9,14 @@
 - **P2（已落地）**：agent 通知闭环 —— `agent_sessions` 会话状态机（running / waiting_permission / waiting_input / done / error，session_id 聚合）、待确认通知自动追加确认提示行、HTTP 确认（approve / deny / done）、agent 侧 ack 轮询回传、待确认提醒 worker。IM 指令确认依赖双向 bot（receive ABI），随入向 bot 批次落地。
 - **P3（已落地）**：站内收件箱 + 订阅偏好 + digest —— `inbox_items`（每条实际投递事件落箱，unread/source/priority 过滤、单条/全部已读、未读数）、`subscribers` 订阅偏好（偏好通道、来源过滤、免打扰窗口跨午夜、urgent 直通；规则动作 `subscribers: ["uid"]` 与直连通道合并去重）、digest 定时摘要（`digest_configs` + 内置 hourly worker 聚合未消化行 → 摘要出站 → 标记；发送失败不标记下轮重聚合）。
 - **P4（已落地）**：集成方 API Key —— `api_keys` 只存 sha256（`ok_` 前缀索引定位），明文仅创建响应返回一次；`X-API-Key`/`Bearer ok_…` 鉴权中间件（先剥伪造 X-Auth 头、常数时间比对、无效/停用同一 401、按 key 令牌桶 429+Retry-After、注入归属人身份、last_used_at 60s 节流回写）；`/api/v1/ext/send/quick` 与 `/api/v1/ext/agent/ack` 使用面。
+- **P5（已落地）**：Vue 3 管理台 —— Dashboard / 通道 / 接入端点 / 模板 / 发送 / 工单 / Agent 会话 / 收件箱 / 订阅 / API 密钥 / Digest / Bot 插件 12 页；通道表单按 bot manifest 动态渲染；产物 `go:embed` 进二进制（`web/dist`），SPA history 回退。
 
 ## 5 分钟跑通（本地，SQLite）
 
 ```bash
 make bots         # 构建 4 个 plugins/bots/*.wasm（约 6.6MB/个）
-make run          # migrate + :8080；run 自动依赖 bots
+make frontend     # 构建管理台前端（产物 web/dist，go:embed）
+make run          # migrate + :8080；run 自动依赖 bots + build（含 frontend）
 ```
 
 ```bash
@@ -65,6 +67,10 @@ curl -s localhost:8080/api/v1/bots | jq
 | POST | `/api/v1/ext/send/quick` | **X-API-Key** 免模板直发，202 |
 | GET | `/api/v1/ext/agent/ack?session_id=` | **X-API-Key** ack 轮询 |
 | GET | `/healthz`、`/readyz`、`/metrics` | 存活 / 就绪 / Prometheus |
+
+## 管理台
+
+`make run` 后打开 <http://localhost:8080> —— 通道/接入端点/模板/发送/工单/会话/收件箱/订阅/API 密钥/Digest 全部页面可视化操作；通道表单按 bot manifest 的 config 字段动态渲染（加密字段自动密码框）。身份由 zeus 网关注入；本地直连调试时在「设置」页配置 `X-Auth-User-Id`。
 
 ## 告警接入
 

@@ -40,6 +40,29 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: install
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: audit
+        working-directory: frontend
+        run: pnpm audit --audit-level high --registry=https://registry.npmjs.org
+      - name: build
+        working-directory: frontend
+        run: pnpm build
+
   wasm:
     runs-on: ubuntu-latest
     timeout-minutes: 20

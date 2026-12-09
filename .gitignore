@@ -5,4 +5,5 @@ data/
 .env
 .env.*
 .DS_Store
-plugins/bots/*.wasm
+plugins/bots/*.wasmweb/dist/*
+!web/dist/.gitkeep

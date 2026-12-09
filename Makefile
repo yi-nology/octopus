@@ -1,6 +1,6 @@
-.PHONY: build test test-race lint run migrate bots clean
+.PHONY: build test test-race lint run migrate bots frontend clean
 
-build:
+build: frontend
 	go build -o bin/octopusd ./cmd/octopusd
 	go build -o bin/octopus-migrate ./cmd/octopus-migrate
 
@@ -26,6 +26,9 @@ migrate: build
 
 bots:
 	bash script/build_bots.sh
+
+frontend:
+	cd frontend && pnpm install --frozen-lockfile && pnpm build
 
 clean:
 	rm -rf bin data

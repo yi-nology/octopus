@@ -1,0 +1,1 @@
+import{t as e}from"./client-BW06KQ4F.js";function t(t){let n=t instanceof e?t.message:String(t);window.dispatchEvent(new CustomEvent(`octopus-error`,{detail:n}))}export{t};

@@ -39,6 +39,8 @@ internal/modules/inbox      inbox items / digest configs / digest worker
 internal/modules/subscriber    subscriber preferences / quiet window / subscriber->channel resolve
 internal/modules/apikey     API keys (sha256-only storage) / APIKeyAuth middleware / management API
 internal/modules/ext           integrator surface: /api/v1/ext/send/quick + /ext/agent/ack
+frontend                       Vue3+TS+Vite admin SPA; pnpm only (no npm); build -> ../web/dist
+web                            go:embed of frontend dist; served via spa.NoRoute handler
 pkg/botplugin            manifest/message/ABI types
 pkg/botplugin/wasm       wazero host: loader, pool, ABI, HTTP imports, guard
 sdk/go/botplugin         plugin-side SDK; exports the ABI
@@ -59,6 +61,16 @@ imports `modules`; bot plugins never import `internal/...`.
   dev user) -> 401.
 - `/healthz`, `/readyz`, `/metrics` skip identity.
 - Non-admin scope is `owner_id`; admin is `auth.admin_role_ids`.
+
+## Frontend（P5）
+
+- `make frontend`（pnpm install + build）→ `web/dist` → `go:embed` → served by
+  `internal/platform/spa` via `h.NoRoute`（API/health 路径不受影响；深链回 index.html）。
+- dist is NOT committed (.gitignore keeps only .gitkeep); build order matters:
+  frontend before `go build`（本地 `make build` 已带依赖；CI 有独立 frontend job）。
+- Dev identity: Settings page stores `X-Auth-User-Id` in localStorage, sent on
+  every request; production identity comes from the zeus gateway.
+- 本机无 npm，只有 pnpm（homebrew node v26）；CI 用 pnpm/action-setup@v6。
 
 ## API keys / ext surface（P4）
 

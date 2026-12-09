@@ -59,6 +59,7 @@ import (
 	"github.com/yi-nology/octopus-v2/internal/platform/database"
 	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
 	"github.com/yi-nology/octopus-v2/internal/platform/keyedlimiter"
+	"github.com/yi-nology/octopus-v2/internal/platform/spa"
 	botwasm "github.com/yi-nology/octopus-v2/pkg/botplugin/wasm"
 )
 
@@ -154,6 +155,9 @@ func main() {
 	subscriberhttp.New(subscriberApp).Register(h)
 	apikeyhttp.New(apikeyApp).Register(h)
 	exthttp.New(deliveryApp, agentApp, apiKeyMW).Register(h)
+
+	// SPA 托管（NoRoute 语义：所有未匹配路径回 index.html；API 路径不受影响）
+	h.NoRoute(spa.Handler())
 
 	h.GET("/healthz", func(_ context.Context, c *app.RequestContext) {
 		httpserver.OK(c, map[string]string{"status": "ok"})
