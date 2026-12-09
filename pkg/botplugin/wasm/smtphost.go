@@ -61,18 +61,6 @@ func (h *Host) smtpResponseRead(_ context.Context, m api.Module, handle int32, p
 
 func (h *Host) smtpResponseClose(handle int32) { h.responses.Delete(handle) }
 
-// registerSMTPImports 挂载 smtp_request/smtp_response_* 四个 host imports
-// （向后兼容：旧插件只解析自己认识的 import 名）。
-func (h *Host) registerSMTPImports(ctx context.Context) error {
-	b := h.runtime.NewHostModuleBuilder("octopus")
-	b.NewFunctionBuilder().WithFunc(h.smtpRequest).Export("smtp_request")
-	b.NewFunctionBuilder().WithFunc(h.smtpResponseLen).Export("smtp_response_len")
-	b.NewFunctionBuilder().WithFunc(h.smtpResponseRead).Export("smtp_response_read")
-	b.NewFunctionBuilder().WithFunc(h.smtpResponseClose).Export("smtp_response_close")
-	_, err := b.Instantiate(ctx)
-	return err
-}
-
 func (h *Host) smtpRequest(ctx context.Context, m api.Module, reqPtr, reqLen uint32) int32 {
 	raw, ok := m.Memory().Read(reqPtr, reqLen)
 	if !ok {

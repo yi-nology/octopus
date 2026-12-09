@@ -39,9 +39,11 @@ func (h *Host) instantiateHostModule(ctx context.Context) error {
 	b.NewFunctionBuilder().WithFunc(h.httpResponseClose).Export("http_response_close")
 	b.NewFunctionBuilder().WithFunc(h.logMessage).Export("log")
 	b.NewFunctionBuilder().WithFunc(h.nowMS).Export("now_ms")
-	if err := h.registerSMTPImports(ctx); err != nil {
-		return err
-	}
+	// SMTP imports 与 HTTP 同模块（向后兼容：旧插件只 import 自己认识的名字）
+	b.NewFunctionBuilder().WithFunc(h.smtpRequest).Export("smtp_request")
+	b.NewFunctionBuilder().WithFunc(h.smtpResponseLen).Export("smtp_response_len")
+	b.NewFunctionBuilder().WithFunc(h.smtpResponseRead).Export("smtp_response_read")
+	b.NewFunctionBuilder().WithFunc(h.smtpResponseClose).Export("smtp_response_close")
 	_, err := b.Instantiate(ctx)
 	return err
 }
