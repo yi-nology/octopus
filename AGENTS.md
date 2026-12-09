@@ -162,3 +162,13 @@ Guest exports: `bot_manifest`, `bot_validate`, `bot_send`, `bot_alloc`,
 - New channel type = bot manifest + WASM plugin, not a core switch.
 - Generated files / `kitex_gen` are never hand-edited.
 - Secrets never committed; production key via `OCTOPUS_ENCRYPTION_KEY`.
+## Repo
+
+- Remote: github.com/yi-nology/octopus-v2 (PRIVATE; flip to public by owner decision).
+- 2026-12-10: history was rewritten with git filter-repo to strip
+  `plugins/bots/*.wasm` build artifacts (they had leaked into history via a
+  mangled .gitignore line); pre-rewrite bundle kept at
+  ~/my_project/octopus-v2-pre-cleanup-20261210.bundle (delete once confident).
+- gitleaks full-history scan: clean.
+- New module migrations MUST be registered in migrations/all.go in the same
+  commit as the module — "no such table" in tests means you forgot.
