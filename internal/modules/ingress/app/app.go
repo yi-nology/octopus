@@ -47,6 +47,7 @@ type App struct {
 	renderer port.Renderer
 	deliver  port.Deliverer
 	checker  port.OwnershipChecker
+	sessions port.SessionHook
 	ids      id.Generator
 	clock    clock.Clock
 }
@@ -58,6 +59,12 @@ func New(ingests port.IngestRepository, tickets port.TicketRepository, sources p
 		ingests: ingests, tickets: tickets, sources: sources, renderer: renderer,
 		deliver: deliver, checker: checker, ids: ids, clock: clk,
 	}
+}
+
+// WithSessionHook 挂载 agent 会话钩子（agent 模块装配时调用）。
+func (a *App) WithSessionHook(h port.SessionHook) *App {
+	a.sessions = h
+	return a
 }
 
 func (a *App) CreateIngest(ctx context.Context, cmd CreateIngestCommand) (*IngestDTO, string, error) {

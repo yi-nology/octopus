@@ -74,3 +74,10 @@ type OwnershipChecker interface {
 	ValidateChannel(ctx context.Context, ownerID, publicID string) error
 	ValidateTemplate(ctx context.Context, ownerID, publicID string) error
 }
+
+// SessionHook agent 会话钩子（agent app 实现）：source=agent 且 session_id 非空的事件
+// 在渲染后、投递前调用；返回追加提示行后的内容与会话 public id。
+type SessionHook interface {
+	PrepareAgentNotification(ctx context.Context, ownerID string, rule *domain.Rule,
+		ev domain.Event, content string, now time.Time) (string, string, error)
+}

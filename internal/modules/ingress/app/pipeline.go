@@ -15,8 +15,23 @@ type IngestResult struct {
 	Accepted       bool   `json:"accepted"`
 	Suppressed     bool   `json:"suppressed"`
 	TicketPublicID string `json:"ticket_id,omitempty"`
+	SessionID      string `json:"session_id,omitempty"`
 	Delivered      int    `json:"delivered"`
 	Reason         string `json:"reason,omitempty"`
+}
+
+// sessionContent agent 会话事件的渲染后处理：hook 追加提示行并登记会话。
+// 返回最终内容与会话 public id（非会话事件原样返回）。
+func (a *App) sessionContent(ctx context.Context, ownerID string, rule *domain.Rule, ev domain.Event,
+	content string, now time.Time) (string, string) {
+	if a.sessions == nil || ev.Source != "agent" || ev.Vars["sessionId"] == "" {
+		return content, ""
+	}
+	final, sessionID, err := a.sessions.PrepareAgentNotification(ctx, ownerID, rule, ev, content, now)
+	if err != nil {
+		return content, ""
+	}
+	return final, sessionID
 }
 
 // HandleIngest 免身份入口：按 token 定位接入端点并执行路由管线。
@@ -76,8 +91,9 @@ func (a *App) defaultPipeline(ctx context.Context, ing *domain.Ingest, ev domain
 	if err != nil {
 		return &IngestResult{Reason: "template render failed: " + err.Error()}, nil
 	}
+	content, sessionID := a.sessionContent(ctx, ing.OwnerID, nil, ev, content, now)
 	delivered := a.deliverTo(ctx, ing.OwnerID, ing.Config.Targets, content)
-	return &IngestResult{Accepted: delivered > 0, Delivered: delivered,
+	return &IngestResult{Accepted: delivered > 0, Delivered: delivered, SessionID: sessionID,
 		Reason: deliveredReason(delivered, len(ing.Config.Targets))}, nil
 }
 
@@ -111,6 +127,7 @@ func (a *App) rulePipeline(ctx context.Context, ing *domain.Ingest, rule *domain
 
 	// 条件动作渲染与投递
 	delivered := 0
+	resultSessionID := ""
 	var firstContent string
 	for i := range rule.Actions {
 		action := &rule.Actions[i]
@@ -124,6 +141,10 @@ func (a *App) rulePipeline(ctx context.Context, ing *domain.Ingest, rule *domain
 		if err != nil {
 			// 单个动作渲染失败不阻断其余动作
 			continue
+		}
+		content, sessID := a.sessionContent(ctx, ing.OwnerID, rule, ev, content, now)
+		if sessID != "" && resultSessionID == "" {
+			resultSessionID = sessID
 		}
 		if firstContent == "" {
 			firstContent = content
@@ -139,13 +160,13 @@ func (a *App) rulePipeline(ctx context.Context, ing *domain.Ingest, rule *domain
 		if ev.Status == domain.StatusFiring {
 			ticketID, uerr := a.upsertTicket(ctx, ing, rule, ev, fingerprint, firstContent, now)
 			if uerr == nil {
-				return &IngestResult{Accepted: true, Delivered: delivered, TicketPublicID: ticketID}, nil
+				return &IngestResult{Accepted: true, Delivered: delivered, TicketPublicID: ticketID, SessionID: resultSessionID}, nil
 			}
 			// 工单失败不否定已完成的投递
-			return &IngestResult{Accepted: true, Delivered: delivered}, nil
+			return &IngestResult{Accepted: true, Delivered: delivered, SessionID: resultSessionID}, nil
 		}
 	}
-	return &IngestResult{Accepted: true, Delivered: delivered}, nil
+	return &IngestResult{Accepted: true, Delivered: delivered, SessionID: resultSessionID}, nil
 }
 
 // upsertTicket 按 (ingest, fingerprint) 建单/续单，快照升级配置。
