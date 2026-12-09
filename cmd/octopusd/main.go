@@ -16,6 +16,10 @@ import (
 
 	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
 	"github.com/yi-nology/octopus-v2/internal/kernel/id"
+	agentmysql "github.com/yi-nology/octopus-v2/internal/modules/agent/adapter/mysql"
+	agentworker "github.com/yi-nology/octopus-v2/internal/modules/agent/adapter/worker"
+	agentapp "github.com/yi-nology/octopus-v2/internal/modules/agent/app"
+	agenthttp "github.com/yi-nology/octopus-v2/internal/modules/agent/transport/http"
 	channelmysql "github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/mysql"
 	channelsecretx "github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/secretx"
 	channelwasm "github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/wasm"
@@ -105,6 +109,10 @@ func main() {
 	ingestLimiter := keyedlimiter.New[string](20, 120,
 		keyedlimiter.WithMaxEntries(10000, 60), keyedlimiter.WithIdleTTL(10*time.Minute))
 
+	agentRepo := agentmysql.NewSessionRepository(db)
+	agentApp := agentapp.New(agentRepo, ingressdelivery.NewDeliverer(deliveryApp), id.NewULID(), clock.System{})
+	ingressApp.WithSessionHook(agentApp)
+
 	h := httpserver.New(cfg.Server)
 	h.Use(auth.Middleware(cfg.Auth))
 	h.Use(mwmetrics.NewPrometheusMetrics(mwmetrics.PrometheusConfig{
@@ -115,7 +123,8 @@ func main() {
 	channelhttp.New(channelApp, catalog).Register(h)
 	templatehttp.New(templateApp).Register(h)
 	deliveryhttp.New(deliveryApp).Register(h)
-	ingresshttp.New(ingressApp).WithRateLimiter(ingestLimiter).Register(h)
+	ingresshttp.New(ingressApp).WithRateLimiter(ingestLimiter).WithAgentAck(agentApp).Register(h)
+	agenthttp.New(agentApp).Register(h)
 
 	h.GET("/healthz", func(_ context.Context, c *app.RequestContext) {
 		httpserver.OK(c, map[string]string{"status": "ok"})
@@ -138,6 +147,8 @@ func main() {
 	async.Supervise(ctx, w.Run, async.WithTask("outbox-worker"))
 	escalateW := ingressworker.NewEscalateWorker(ingressApp, 30*time.Second)
 	async.Supervise(ctx, escalateW.Run, async.WithTask("escalate-worker"))
+	reminderW := agentworker.NewReminderWorker(agentApp, 30*time.Second)
+	async.Supervise(ctx, reminderW.Run, async.WithTask("agent-reminder-worker"))
 
 	h.Spin()
 }

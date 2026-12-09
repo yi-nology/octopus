@@ -49,7 +49,7 @@ const DefaultAgentTemplate = `{{.title}}
 
 {{.message}}
 {{- end}}
-{{- if .projectId}}
+{{- if .project}}
 项目: {{.project}}
 {{- end}}
 {{- if .branch}}
