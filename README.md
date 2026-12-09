@@ -132,7 +132,12 @@ bot 从第一天就是插件：主二进制不包含任何具体通道代码。
 | `mattermost` | `server_url`, `access_token`, `channel_id` | public |
 | `satori` | `api_base`, `token`, `channel_id` | public, loopback |
 
-未迁移（P7，原因见 `docs/superpowers/specs/2026-12-09-octopus-v2-p6-bots-design.md`）：`email`（WASM guest 无 socket host import，SMTP 需扩 ABI）、`wecom_bot`/`weixin_claw`/`openclaw`（双向长连接，依赖 receive ABI）、`wechat_mp`/`wechat_app`/`dingtalk_work`/`feishu_app`（token 缓存类应用消息，单独批次）；入向 `prometheus`/`zeus`/`agent` 由 P1 ingress 解析器承载。
+| `wechat_mp` | `app_id`, `app_secret`, `template_id`, `to_user`, `url`? | public |
+| `wechat_app` | `corp_id`, `secret`, `agent_id`, `to_user`?, `msg_type`? | public |
+| `dingtalk_work` | `app_key`, `app_secret_dt`, `agent_id_dt`, `dept_id`?, `msg_type`? | public |
+| `feishu_app` | `app_id`, `app_secret`, `receive_id`, `receive_id_type`?, `msg_type`? | public, card |
+
+未迁移（P7 后续，原因见 `docs/superpowers/specs/2026-12-09-octopus-v2-p7-appmsg-design.md`）：`email`（WASM guest 无 socket host import，SMTP 需扩 ABI）、`wecom_bot`/`weixin_claw`/`openclaw`（双向长连接，依赖 receive ABI）；入向 `prometheus`/`zeus`/`agent` 由 P1 ingress 解析器承载。
 
 - 插件 ABI：`bot_manifest` / `bot_validate` / `bot_send` / `bot_alloc` / `bot_free`，JSON over linear memory。
 - host imports：`http_request` / `http_response_len` / `http_response_read` / `http_response_close` / `log` / `now_ms`。

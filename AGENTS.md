@@ -149,8 +149,9 @@ Guest exports: `bot_manifest`, `bot_validate`, `bot_send`, `bot_alloc`,
 - Plugins are built-in/trusted; third-party plugins need allowlist +
   signature + manifest audit before opening.
 - P6 batch added slack/discord/dingtalk_bot/kook/qq_official/line/matrix/
-  mattermost/satori (13 total). email/WS-bots deferred to P7 (guest ABI has no
-  socket host import; bidirectional needs receive ABI).
+  mattermost/satori and P7 added wechat_mp/wechat_app/dingtalk_work/feishu_app
+  (17 total, in-instance token cache with 300s early expiry). email/WS-bots
+  deferred: guest ABI has no socket host import; bidirectional needs receive ABI.
 
 ## Conventions
 
