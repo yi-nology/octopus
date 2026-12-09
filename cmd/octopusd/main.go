@@ -31,6 +31,11 @@ import (
 	deliveryapp "github.com/yi-nology/octopus-v2/internal/modules/delivery/app"
 	"github.com/yi-nology/octopus-v2/internal/modules/delivery/domain"
 	deliveryhttp "github.com/yi-nology/octopus-v2/internal/modules/delivery/transport/http"
+	inboxdelivery "github.com/yi-nology/octopus-v2/internal/modules/inbox/adapter/delivery"
+	inboxmysql "github.com/yi-nology/octopus-v2/internal/modules/inbox/adapter/mysql"
+	inboxworker "github.com/yi-nology/octopus-v2/internal/modules/inbox/adapter/worker"
+	inboxapp "github.com/yi-nology/octopus-v2/internal/modules/inbox/app"
+	inboxhttp "github.com/yi-nology/octopus-v2/internal/modules/inbox/transport/http"
 	ingressdelivery "github.com/yi-nology/octopus-v2/internal/modules/ingress/adapter/delivery"
 	ingressmysql "github.com/yi-nology/octopus-v2/internal/modules/ingress/adapter/mysql"
 	ingresssource "github.com/yi-nology/octopus-v2/internal/modules/ingress/adapter/source"
@@ -38,6 +43,9 @@ import (
 	ingressworker "github.com/yi-nology/octopus-v2/internal/modules/ingress/adapter/worker"
 	ingressapp "github.com/yi-nology/octopus-v2/internal/modules/ingress/app"
 	ingresshttp "github.com/yi-nology/octopus-v2/internal/modules/ingress/transport/http"
+	subscribermysql "github.com/yi-nology/octopus-v2/internal/modules/subscriber/adapter/mysql"
+	subscriberapp "github.com/yi-nology/octopus-v2/internal/modules/subscriber/app"
+	subscriberhttp "github.com/yi-nology/octopus-v2/internal/modules/subscriber/transport/http"
 	templatemysql "github.com/yi-nology/octopus-v2/internal/modules/template/adapter/mysql"
 	templateapp "github.com/yi-nology/octopus-v2/internal/modules/template/app"
 	templatehttp "github.com/yi-nology/octopus-v2/internal/modules/template/transport/http"
@@ -111,7 +119,13 @@ func main() {
 
 	agentRepo := agentmysql.NewSessionRepository(db)
 	agentApp := agentapp.New(agentRepo, ingressdelivery.NewDeliverer(deliveryApp), id.NewULID(), clock.System{})
-	ingressApp.WithSessionHook(agentApp)
+
+	inboxApp := inboxapp.New(inboxmysql.NewItemRepository(db), inboxmysql.NewDigestConfigRepository(db),
+		templateApp, inboxdelivery.NewDeliverer(deliveryApp), id.NewULID(), clock.System{})
+	subscriberApp := subscriberapp.New(subscribermysql.NewPreferenceRepository(db), clock.System{})
+	ingressApp.WithSessionHook(agentApp).
+		WithInboxRecorder(inboxApp).
+		WithSubscriberResolver(subscriberApp)
 
 	h := httpserver.New(cfg.Server)
 	h.Use(auth.Middleware(cfg.Auth))
@@ -125,6 +139,8 @@ func main() {
 	deliveryhttp.New(deliveryApp).Register(h)
 	ingresshttp.New(ingressApp).WithRateLimiter(ingestLimiter).WithAgentAck(agentApp).Register(h)
 	agenthttp.New(agentApp).Register(h)
+	inboxhttp.New(inboxApp).Register(h)
+	subscriberhttp.New(subscriberApp).Register(h)
 
 	h.GET("/healthz", func(_ context.Context, c *app.RequestContext) {
 		httpserver.OK(c, map[string]string{"status": "ok"})
@@ -149,6 +165,8 @@ func main() {
 	async.Supervise(ctx, escalateW.Run, async.WithTask("escalate-worker"))
 	reminderW := agentworker.NewReminderWorker(agentApp, 30*time.Second)
 	async.Supervise(ctx, reminderW.Run, async.WithTask("agent-reminder-worker"))
+	digestW := inboxworker.NewDigestWorker(inboxApp, time.Hour)
+	async.Supervise(ctx, digestW.Run, async.WithTask("digest-worker"))
 
 	h.Spin()
 }
