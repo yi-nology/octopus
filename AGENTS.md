@@ -35,6 +35,8 @@ internal/modules/template   domain/app/port/adapter/transport
 internal/modules/delivery   domain/app/port/adapter/transport + outbox worker
 internal/modules/ingress    ingest endpoints / routing rules / alert tickets / escalate worker
 internal/modules/agent      agent session state machine / HTTP confirm / token-gated ack / reminder worker
+internal/modules/inbox      inbox items / digest configs / digest worker
+internal/modules/subscriber    subscriber preferences / quiet window / subscriber->channel resolve
 pkg/botplugin            manifest/message/ABI types
 pkg/botplugin/wasm       wazero host: loader, pool, ABI, HTTP imports, guard
 sdk/go/botplugin         plugin-side SDK; exports the ABI
@@ -55,6 +57,19 @@ imports `modules`; bot plugins never import `internal/...`.
   dev user) -> 401.
 - `/healthz`, `/readyz`, `/metrics` skip identity.
 - Non-admin scope is `owner_id`; admin is `auth.admin_role_ids`.
+
+## Inbox & subscribers（P3）
+
+- Inbox items are recorded per delivered ingest event via the optional
+  `WithInboxRecorder` hook (suppressed/silenced/filtered events are NOT boxed).
+- Subscriber resolution merges rule-action `subscribers` into the channel set
+  (dedup); unknown/disabled subscribers silently skipped; urgent bypasses the
+  quiet window (overnight windows supported, start==end = disabled).
+- Digest: hourly worker aggregates undigested items since `last_digest_at`
+  (max 50 shown + "另有 N 条"), renders via bound template or the built-in
+  default, sends through the outbox, and marks items only on success.
+- `bool` columns must NOT carry a gorm `default:` tag (zero value would be
+  omitted on INSERT and silently flip to the DB default — v1 lesson).
 
 ## Agent sessions（P2）
 

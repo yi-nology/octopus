@@ -7,6 +7,7 @@
 - **P0（已落地）**：config / SQLite+MySQL / HTTP 包络 / X-Auth-* 身份 / channel / template / delivery outbox / WASM bot runtime + SDK + `webhook` / `feishu_bot` / `telegram` / `onebot` 四个插件 / OpenAPI / E2E。
 - **P1（已落地）**：告警接入 + 路由规则 —— `ingests` 接入端点（prometheus / zeus / agent，免身份 token 入口 + 按 token 限速）、声明式路由规则（match / silence / enrich / dedup / actions / escalate，expr 表达式）、`alert_tickets` 工单（去重抑制计数、升级链快照、手动关单）、升级 worker。
 - **P2（已落地）**：agent 通知闭环 —— `agent_sessions` 会话状态机（running / waiting_permission / waiting_input / done / error，session_id 聚合）、待确认通知自动追加确认提示行、HTTP 确认（approve / deny / done）、agent 侧 ack 轮询回传、待确认提醒 worker。IM 指令确认依赖双向 bot（receive ABI），随入向 bot 批次落地。
+- **P3（已落地）**：站内收件箱 + 订阅偏好 + digest —— `inbox_items`（每条实际投递事件落箱，unread/source/priority 过滤、单条/全部已读、未读数）、`subscribers` 订阅偏好（偏好通道、来源过滤、免打扰窗口跨午夜、urgent 直通；规则动作 `subscribers: ["uid"]` 与直连通道合并去重）、digest 定时摘要（`digest_configs` + 内置 hourly worker 聚合未消化行 → 摘要出站 → 标记；发送失败不标记下轮重聚合）。
 
 ## 5 分钟跑通（本地，SQLite）
 
@@ -51,6 +52,13 @@ curl -s localhost:8080/api/v1/bots | jq
 | GET | `/api/v1/agent/sessions/{id}` | 会话详情 |
 | POST | `/api/v1/agent/sessions/{id}/confirm` | 确认 `{action: approve/deny/done, reason}` |
 | GET | `/api/v1/ingest/{token}/agent/ack?session_id=` | **免身份** ack 轮询（hooks 消费；404=会话不存在，ack=null=未确认） |
+| GET | `/api/v1/inbox` | 站内收件箱（unread_only/source/priority 过滤 + 分页，带 unread_count） |
+| POST | `/api/v1/inbox/read` | `{ids:[...]}` 或 `{all:true}` |
+| GET | `/api/v1/inbox/unread_count` | 未读数 |
+| GET/POST | `/api/v1/subscribers` | 订阅偏好（upsert；非 admin 仅本人） |
+| PATCH/DELETE | `/api/v1/subscribers/{uid}` | 更新/删除 |
+| GET/POST | `/api/v1/digests` | digest 配置 CRUD |
+| GET/PATCH/DELETE | `/api/v1/digests/{id}` | 详情/更新/删除（owner scope） |
 | GET | `/healthz`、`/readyz`、`/metrics` | 存活 / 就绪 / Prometheus |
 
 ## 告警接入
