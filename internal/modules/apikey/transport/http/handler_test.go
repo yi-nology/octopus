@@ -24,7 +24,7 @@ import (
 	"github.com/yi-nology/octopus-v2/internal/testkit"
 )
 
-func newAPIKeyHandler(t *testing.T) (*hertzserver.Hertz, apikeyapp.App) {
+func newAPIKeyHandler(t *testing.T) (*hertzserver.Hertz, *apikeyapp.App) {
 	t.Helper()
 	db := testkit.NewSQLite(t)
 	require.NoError(t, database.Migrate(db, mysql.Migrations()))
@@ -39,7 +39,7 @@ func newAPIKeyHandler(t *testing.T) (*hertzserver.Hertz, apikeyapp.App) {
 		identity := auth.From(c)
 		c.JSON(200, map[string]any{"data": map[string]string{"uid": identity.UserID}, "error": nil, "request_id": ""})
 	})
-	return h, *a
+	return h, a
 }
 
 func performJSON(t *testing.T, h *hertzserver.Hertz, method, path, body string, headers ...ut.Header) *ut.ResponseRecorder {
@@ -54,7 +54,7 @@ func performJSON(t *testing.T, h *hertzserver.Hertz, method, path, body string, 
 }
 
 func TestAPIKeyCRUDAndMiddleware(t *testing.T) {
-	h, app := newAPIKeyHandler(t)
+	h, _ := newAPIKeyHandler(t)
 
 	// 创建：明文一次性返回
 	resp := performJSON(t, h, "POST", "/api/v1/apikeys", `{"name":"ci","rate_limit_per_min":120}`)
@@ -106,6 +106,4 @@ func TestAPIKeyCRUDAndMiddleware(t *testing.T) {
 		ut.Header{Key: "X-API-Key", Value: created.Data.Secret})
 	require.Equal(t, 401, resp.Code)
 
-	// scope：非 admin 不可改他人 key → 404 收敛
-	_ = app
 }

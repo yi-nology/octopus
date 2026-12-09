@@ -20,6 +20,10 @@ import (
 	agentworker "github.com/yi-nology/octopus-v2/internal/modules/agent/adapter/worker"
 	agentapp "github.com/yi-nology/octopus-v2/internal/modules/agent/app"
 	agenthttp "github.com/yi-nology/octopus-v2/internal/modules/agent/transport/http"
+	apikeymysql "github.com/yi-nology/octopus-v2/internal/modules/apikey/adapter/mysql"
+	apikeyapp "github.com/yi-nology/octopus-v2/internal/modules/apikey/app"
+	apikeyhttp "github.com/yi-nology/octopus-v2/internal/modules/apikey/transport/http"
+	apikeymiddleware "github.com/yi-nology/octopus-v2/internal/modules/apikey/transport/middleware"
 	channelmysql "github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/mysql"
 	channelsecretx "github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/secretx"
 	channelwasm "github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/wasm"
@@ -31,6 +35,7 @@ import (
 	deliveryapp "github.com/yi-nology/octopus-v2/internal/modules/delivery/app"
 	"github.com/yi-nology/octopus-v2/internal/modules/delivery/domain"
 	deliveryhttp "github.com/yi-nology/octopus-v2/internal/modules/delivery/transport/http"
+	exthttp "github.com/yi-nology/octopus-v2/internal/modules/ext/transport/http"
 	inboxdelivery "github.com/yi-nology/octopus-v2/internal/modules/inbox/adapter/delivery"
 	inboxmysql "github.com/yi-nology/octopus-v2/internal/modules/inbox/adapter/mysql"
 	inboxworker "github.com/yi-nology/octopus-v2/internal/modules/inbox/adapter/worker"
@@ -127,6 +132,12 @@ func main() {
 		WithInboxRecorder(inboxApp).
 		WithSubscriberResolver(subscriberApp)
 
+	apikeyRepo := apikeymysql.NewRepository(db)
+	apikeyApp := apikeyapp.New(apikeyRepo, id.NewULID(), clock.System{})
+	apiKeyLimiter := keyedlimiter.New[string](10, 60,
+		keyedlimiter.WithMaxEntries(10000, 60), keyedlimiter.WithIdleTTL(10*time.Minute))
+	apiKeyMW := apikeymiddleware.New(apikeyApp, apiKeyLimiter)
+
 	h := httpserver.New(cfg.Server)
 	h.Use(auth.Middleware(cfg.Auth))
 	h.Use(mwmetrics.NewPrometheusMetrics(mwmetrics.PrometheusConfig{
@@ -141,6 +152,8 @@ func main() {
 	agenthttp.New(agentApp).Register(h)
 	inboxhttp.New(inboxApp).Register(h)
 	subscriberhttp.New(subscriberApp).Register(h)
+	apikeyhttp.New(apikeyApp).Register(h)
+	exthttp.New(deliveryApp, agentApp, apiKeyMW).Register(h)
 
 	h.GET("/healthz", func(_ context.Context, c *app.RequestContext) {
 		httpserver.OK(c, map[string]string{"status": "ok"})
