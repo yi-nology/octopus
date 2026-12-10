@@ -131,9 +131,19 @@ imports `modules`; bot plugins never import `internal/...`.
   skipped; internal errors are never echoed to chat (generic failure reply).
   Authorization = chat membership: bind receive channels to private chats; any
   member can confirm sessions owned by the channel owner.
-- Test-only reference implementation: `internal/testkit/fixtures/longpoll`
-  (HTTP long-poll fixture, loopback capability); production WS/polling bots
-  plug in without host changes.
+- Real receive bots (pure HTTP long-poll in the guest): `telegram` (getUpdates,
+  offset cursor, chat_id + human-only filter), `matrix` (/sync, initial sync
+  only captures next_batch, filters the bot's own events, non-text msgtypes and
+  other rooms), `mattermost` (channel posts `since` cursor, filters self/system
+  posts, lazily cached display names). Cursors live in the dedicated guest
+  instance; on restart telegram may replay recent updates but matrix/mattermost
+  intentionally skip backlog. Telegram Bot API allows only ONE getUpdates
+  consumer per bot token — create at most one telegram channel per token.
+- Not yet implementable with the current ABI: `wecom_bot` (WebSocket framing
+  needs a host socket import), `weixin_claw` (replies need the per-message
+  context_token, which the outbox send path does not carry), `openclaw`
+  (send-only gateway). Test-only reference implementation remains
+  `internal/testkit/fixtures/longpoll`.
 
 ## Ingress（P1）
 

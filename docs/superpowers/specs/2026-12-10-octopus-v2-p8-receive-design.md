@@ -122,3 +122,17 @@ async.Supervise(ctx, receiveMgr.Run, async.WithTask("receive-manager"))
    - 推 `ok <会话ID>` → 会话 approve（acked_by=发送人、last_ack_action=approve）
    - 同通道收到回执 send job；非指令消息落 inbox
    - 通道 disable/配置更新 → 循环重启/停止
+
+## 8. 已落地真实插件（2026-12-10 后续批次）
+
+纯 HTTP 长轮询即可实现的三类平台已接入（manifest `capabilities.receive=true`）：
+
+| bot | 收消息 | 游标 | 过滤 |
+|---|---|---|---|
+| `telegram` | `GET getUpdates?timeout=N&offset=` | last update_id+1 | 仅配置 chat_id、人类文本（`is_bot=false`） |
+| `matrix` | `GET /_matrix/client/v3/sync?since=&timeout=` | `next_batch`；首轮 sync 只取游标跳过 backlog | 自身 sender、非 `m.text/m.notice`、非目标房间 |
+| `mattermost` | `GET /api/v4/channels/{id}/posts?since=ms` | 最大 `create_at`（首轮从当前时刻起） | 自身 user_id、`type!=""` 系统消息、空正文 |
+
+未落地及原因：`wecom_bot`（WS 帧协议需要 host socket/WS import）、
+`weixin_claw`（回执必须携带逐消息 context_token，outbox 发送路径不携带）、
+`openclaw`（本机网关仅出站语义）。

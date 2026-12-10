@@ -11,7 +11,7 @@ import (
 )
 
 // TestLoadAllProductionBots 全量加载 plugins/bots/*.wasm（脚本产物必须存在），
-// 验证 13 个插件均可实例化且 manifest name 唯一。
+// 验证 18 个插件均可实例化且 manifest name 唯一。
 func TestLoadAllProductionBots(t *testing.T) {
 	dir := filepath.Join("..", "..", "..", "plugins", "bots")
 	entries, err := filepath.Glob(filepath.Join(dir, "*.wasm"))

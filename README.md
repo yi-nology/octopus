@@ -11,7 +11,7 @@
 - **P4（已落地）**：集成方 API Key —— `api_keys` 只存 sha256（`ok_` 前缀索引定位），明文仅创建响应返回一次；`X-API-Key`/`Bearer ok_…` 鉴权中间件（先剥伪造 X-Auth 头、常数时间比对、无效/停用同一 401、按 key 令牌桶 429+Retry-After、注入归属人身份、last_used_at 60s 节流回写）；`/api/v1/ext/send/quick` 与 `/api/v1/ext/agent/ack` 使用面。
 - **P5（已落地）**：Vue 3 管理台 —— Dashboard / 通道 / 接入端点 / 模板 / 发送 / 工单 / Agent 会话 / 收件箱 / 订阅 / API 密钥 / Digest / Bot 插件 12 页；通道表单按 bot manifest 动态渲染；产物 `go:embed` 进二进制（`web/dist`），SPA history 回退。
 - **P6/P7（已落地）**：bot 插件扩展到 18 个（slack/discord/dingtalk_bot/kook/qq_official/line/matrix/mattermost/satori + 微信/企微/钉钉/飞书应用消息 + email SMTP）；SMTP 走新增的 `smtp_request` host import 与 `private` 网络能力（内网中继）。
-- **P8（已落地）**：双向 bot receive ABI —— `capabilities.receive` + 可选 `bot_receive` 导出（每次携带完整 config），host 为每个通道维护独占长轮询实例（发送池隔离、错误退避、trap 重建）；`internal/modules/receive` 自动发现/启停/热更通道循环，IM 指令 `ok/approve|deny|done <ULID>` 接 agent 确认状态机并回执同一通道，普通消息落站内收件箱。
+- **P8（已落地）**：双向 bot receive ABI —— `capabilities.receive` + 可选 `bot_receive` 导出（每次携带完整 config），host 为每个通道维护独占长轮询实例（发送池隔离、错误退避、trap 重建）；`internal/modules/receive` 自动发现/启停/热更通道循环，IM 指令 `ok/approve|deny|done <ULID>` 接 agent 确认状态机并回执同一通道，普通消息落站内收件箱。真实 receive 插件：`telegram`（getUpdates）、`matrix`（/sync）、`mattermost`（频道 posts 轮询）。
 
 ## 5 分钟跑通（本地，SQLite）
 
@@ -151,6 +151,8 @@ manifest `capabilities.receive=true` 的 bot 通道会自动启动独占收消�
 - `done <会话ID>` —— 结束会话
 
 回执经 outbox 发回同一通道；其他消息落站内收件箱。会话 ID 是 agent 通知里的 ULID（26 位）。收消息实例与发送池隔离，错误退避 1s→30s，trap/超时自动重建。
+
+当前可实现 receive 的 bot（纯 HTTP 长轮询）：`telegram`（getUpdates，仅接受配置 chat_id 的人类文本；**同一 bot_token 只能建一个通道**，Bot API 同时仅允许一个 getUpdates 消费者且需先 `deleteWebhook`）、`matrix`（/sync，首轮跳过 backlog，过滤自身与非文本事件）、`mattermost`（频道 posts 按 create_at 游标轮询，过滤自身/系统消息）。`wecom_bot`（WS）、`weixin_claw`（回执需逐消息 context_token）、`openclaw`（仅出站）待后续协议批次。
 
 - 插件 ABI：`bot_manifest` / `bot_validate` / `bot_send` / `bot_alloc` / `bot_free`，JSON over linear memory；双向 bot 另导出 `bot_receive`（`capabilities.receive=true`，入参 `{timeout_ms,config}`）。
 - host imports：`http_request` / `http_response_len` / `http_response_read` / `http_response_close` / `log` / `now_ms`（email 另用 `smtp_request` / `smtp_response_*`）。
