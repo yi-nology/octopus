@@ -6,6 +6,15 @@ import { showError } from '../error'
 
 const rows = ref<Manifest[]>([])
 
+function capsLabel(m: Manifest): string {
+  const caps: string[] = []
+  if (m.capabilities.send) caps.push('发送')
+  if (m.capabilities.receive) caps.push('收消息')
+  if (m.capabilities.card) caps.push('卡片')
+  if (m.capabilities.media) caps.push('媒体')
+  return caps.join(' / ') || '-'
+}
+
 onMounted(async () => {
   try { rows.value = await botsApi.list() } catch (e) { showError(e) }
 })
@@ -15,7 +24,7 @@ onMounted(async () => {
   <h1 class="page-title">Bot 插件（WASM）</h1>
   <div class="card" v-for="m in rows" :key="m.name">
     <h2 style="margin:0">{{ m.display_name }} <span class="badge">{{ m.name }}</span> <span class="badge">v{{ m.version }}</span></h2>
-    <p class="muted">{{ m.description }} · abi {{ m.api_version }}/abi{{ m.abi_version }} · network: {{ m.capabilities.network.join(', ') }}</p>
+    <p class="muted">{{ m.description }} · abi {{ m.api_version }}/abi{{ m.abi_version }} · 能力: {{ capsLabel(m) }} · network: {{ m.capabilities.network.join(', ') || '-' }}</p>
     <table>
       <thead><tr><th>配置字段</th><th>类型</th><th>必填</th><th>加密</th><th>说明</th></tr></thead>
       <tbody>

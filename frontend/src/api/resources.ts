@@ -13,7 +13,7 @@ export interface Manifest {
   name: string
   display_name: string
   description: string
-  capabilities: { send: boolean; network: string[] }
+  capabilities: { send: boolean; receive?: boolean; card?: boolean; stream?: boolean; media?: boolean; network: string[] }
   config: { key: string; label: string; type: string; required: boolean; options?: string[]; default?: unknown }[]
   secret_fields: string[]
 }
