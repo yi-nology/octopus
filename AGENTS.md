@@ -45,7 +45,7 @@ web                            go:embed of frontend dist; served via spa.NoRoute
 pkg/botplugin            manifest/message/ABI types
 pkg/botplugin/wasm       wazero host: loader, pool, ABI, HTTP imports, guard, receive loops
 sdk/go/botplugin         plugin-side SDK; exports the ABI (optional Receiver)
-bots/<name>              bot main packages (init -> Serve); 18 bots（P6/P7 批次后）
+bots/<name>              bot main packages (init -> Serve); 19 bots（P6/P7/P8 批次后）
 internal/testkit/fixtures  test-only bots (longpoll receive fixture)
 tests/e2e                cross-module + WASM E2E
 api/openapi              HTTP contract
@@ -135,15 +135,19 @@ imports `modules`; bot plugins never import `internal/...`.
   offset cursor, chat_id + human-only filter), `matrix` (/sync, initial sync
   only captures next_batch, filters the bot's own events, non-text msgtypes and
   other rooms), `mattermost` (channel posts `since` cursor, filters self/system
-  posts, lazily cached display names). Cursors live in the dedicated guest
+  posts, lazily cached display names), `weixin_claw` (iLink getupdates, 35s
+  server hold, first batch only captures the cursor; stores the latest
+  per-message `context_token` in host state KV keyed by bot_token+user so the
+  pooled send instance can reply). Cursors live in the dedicated guest
   instance; on restart telegram may replay recent updates but matrix/mattermost
   intentionally skip backlog. Telegram Bot API allows only ONE getUpdates
   consumer per bot token — create at most one telegram channel per token.
+- Receive budgets: default poll 40s (covers iLink's 35s hold), receive call
+  timeout 50s, guest HTTP ceiling 60s; send calls remain bounded by the 30s
+  send CallTimeout.
 - Not yet implementable with the current ABI: `wecom_bot` (WebSocket framing
-  needs a host socket import), `weixin_claw` (replies need the per-message
-  context_token, which the outbox send path does not carry), `openclaw`
-  (send-only gateway). Test-only reference implementation remains
-  `internal/testkit/fixtures/longpoll`.
+  needs a host socket import), `openclaw` (send-only gateway). Test-only
+  reference implementation remains `internal/testkit/fixtures/longpoll`.
 
 ## Ingress（P1）
 
@@ -174,7 +178,9 @@ Guest exports: `bot_manifest`, `bot_validate`, `bot_send`, `bot_alloc`,
 (`capabilities.receive=true`, optional — old bots unaffected). Reactor
 `_initialize` called by host. Host imports module `octopus`:
 `http_request`, `http_response_len`, `http_response_read`,
-`http_response_close`, `log`, `now_ms`. Pointer/length is
+`http_response_close`, `log`, `now_ms`, `state_get`/`state_set`
+(process-local KV for bridging short-lived receive credentials to the send
+pool; namespaced per bot, lost on restart). Pointer/length is
 `(ptr<<32)|len`.
 
 - `Serve(bot)` must be called from plugin `init()` (runs during `_initialize`);
@@ -193,10 +199,10 @@ Guest exports: `bot_manifest`, `bot_validate`, `bot_send`, `bot_alloc`,
   signature + manifest audit before opening.
 - P6 batch added slack/discord/dingtalk_bot/kook/qq_official/line/matrix/
   mattermost/satori and P7 added wechat_mp/wechat_app/dingtalk_work/feishu_app
-  plus email via the smtp_request/smtp_response_* host imports (18 total;
-  in-instance token cache with 300s early expiry; SMTP guard = checkHost with
-  an explicit "private" capability for internal relays). WS-bots deferred:
-  bidirectional needs receive ABI.
+  plus email via the smtp_request/smtp_response_* host imports; P8 added
+  weixin_claw (19 total; in-instance token cache with 300s early expiry; SMTP
+  guard = checkHost with an explicit "private" capability for internal relays).
+  `wecom_bot` (WS) still deferred: needs a host socket/WS import.
 
 ## Conventions
 

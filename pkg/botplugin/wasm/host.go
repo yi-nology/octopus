@@ -40,7 +40,9 @@ func (o *Options) defaults() {
 		o.AcquireTimeout = 5 * time.Second
 	}
 	if o.HTTPTimeout == 0 {
-		o.HTTPTimeout = 30 * time.Second
+		// 长轮询 bot（微信 iLink 服务端 hold 35s）需要比发送更大的出站上限；
+		// 每次 guest 调用仍受 receive CallTimeout / send CallTimeout 约束。
+		o.HTTPTimeout = 60 * time.Second
 	}
 	if o.MaxResponseBytes == 0 {
 		o.MaxResponseBytes = 8 << 20
@@ -57,6 +59,7 @@ type Host struct {
 	order      []string
 	caps       sync.Map // module name -> networkCaps
 	responses  sync.Map // int32 -> []byte
+	kv         sync.Map // "bot\x00key" -> string (state_get/state_set)
 	nextHandle int32
 	mu         sync.Mutex
 }

@@ -14,7 +14,7 @@ import (
 type ManagerOptions struct {
 	// Interval 通道发现/配置变更轮询间隔；0 = 1 分钟。
 	Interval time.Duration
-	// Timeout 单次 guest 长轮询预算；0 = 25s（host 默认）。
+	// Timeout 单次 guest 长轮询预算；0 = 40s（覆盖微信 iLink 35s hold）。
 	Timeout time.Duration
 }
 

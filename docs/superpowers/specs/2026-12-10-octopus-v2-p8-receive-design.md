@@ -30,7 +30,11 @@ bot_receive(ptr: u32, size: u32) -> u64        // 入参 JSON:
 ```
 
 - 每次调用都携带完整 config（通道配置热更即时生效，guest 不需要额外的 configure 步骤）
-- `timeout_ms` 是 guest 单次等待上限（建议 25s）；guest 必须在此之前返回（可返回空数组）
+- `timeout_ms` 是 guest 单次等待上限（默认 40s，覆盖微信 iLink 服务端 35s hold）；
+  guest 必须在此之前返回（可返回空数组）
+- 入站消息可选带 `reply_token` 语义的短生命周期凭证：guest 可写入 host 进程内
+  `state_set`/`state_get`（按 bot 名隔离，重启即失），发送池实例读取——
+  两条路径不共享 guest 内存（微信 context_token 桥接即此机制）
 - 出站响应沿用 `bot_alloc` 分配、host `bot_free` 释放；入参/返回值均为 JSON
 - 同实例复用：cursor（last update id / WS 游标）保存在 guest 实例内存，**不得把实例放回发送池**
 
@@ -49,8 +53,10 @@ func (h *Host) StartReceive(ctx context.Context, bot, instanceKey string,
 - 循环：`bot_receive(timeout)` → 消息按序交给 handler（同步，handler 应快速返回）→ 立即下一轮
 - 失败语义：
   - guest 返回 error（远端 4xx/5xx 已吸收）：指数退避 1s→30s，实例保留
-  - trap / host call 超时（`ReceiveCallTimeout=timeout+10s`）：实例已不可用，关闭并按退避重建
+  - trap / host call 超时（`ReceiveCallTimeout=timeout+10s`，默认 50s）：实例已不可用，关闭并按退避重建
   - stop()：cancel ctx（`WithCloseOnContextDone` 会终止在途调用）→ 关闭独占实例
+- 长轮询预算：默认 poll 40s（覆盖 iLink 35s hold）；guest HTTP 出站上限默认 60s，
+  发送调用仍受 30s send CallTimeout 约束
 - 指标：`octopus_bot_receive_total{bot,status}`（success/error/trap）、
   `octopus_bot_receive_messages_total{bot}`
 
@@ -132,7 +138,12 @@ async.Supervise(ctx, receiveMgr.Run, async.WithTask("receive-manager"))
 | `telegram` | `GET getUpdates?timeout=N&offset=` | last update_id+1 | 仅配置 chat_id、人类文本（`is_bot=false`） |
 | `matrix` | `GET /_matrix/client/v3/sync?since=&timeout=` | `next_batch`；首轮 sync 只取游标跳过 backlog | 自身 sender、非 `m.text/m.notice`、非目标房间 |
 | `mattermost` | `GET /api/v4/channels/{id}/posts?since=ms` | 最大 `create_at`（首轮从当前时刻起） | 自身 user_id、`type!=""` 系统消息、空正文 |
+| `weixin_claw` | `POST /ilink/bot/getupdates`（hold 35s） | `get_updates_buf`；首批只取游标 | 仅配置 to_user_id、文本 item |
+
+微信回执桥接：Receive 把每条消息的 `context_token` 写入 host `state_set`
+（key=`ctx:<bot_token>|<user>`，按插件名隔离），发送池实例在 `bot_send` 里
+`state_get` 取最新 token 后调 sendmessage。进程内存储，重启后需等一条新入站
+消息才能回复（与 iLink 语义一致：token 必须来自真实入站消息）。
 
 未落地及原因：`wecom_bot`（WS 帧协议需要 host socket/WS import）、
-`weixin_claw`（回执必须携带逐消息 context_token，outbox 发送路径不携带）、
 `openclaw`（本机网关仅出站语义）。

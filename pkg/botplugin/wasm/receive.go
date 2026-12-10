@@ -16,7 +16,7 @@ import (
 
 // ReceiveOptions 控制单个 receive 循环的 guest 轮询预算。
 type ReceiveOptions struct {
-	// Timeout 单次 bot_receive 的长轮询上限；0 = 25s。
+	// Timeout 单次 bot_receive 的长轮询上限；0 = 40s（覆盖 iLink 35s hold）。
 	Timeout time.Duration
 	// CallTimeout host 侧调用上限；0 = Timeout+10s（guest 必须在此前返回）。
 	CallTimeout time.Duration
@@ -24,7 +24,7 @@ type ReceiveOptions struct {
 
 func (o ReceiveOptions) timeout() time.Duration {
 	if o.Timeout <= 0 {
-		return 25 * time.Second
+		return 40 * time.Second
 	}
 	return o.Timeout
 }

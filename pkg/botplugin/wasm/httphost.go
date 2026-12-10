@@ -44,6 +44,9 @@ func (h *Host) instantiateHostModule(ctx context.Context) error {
 	b.NewFunctionBuilder().WithFunc(h.smtpResponseLen).Export("smtp_response_len")
 	b.NewFunctionBuilder().WithFunc(h.smtpResponseRead).Export("smtp_response_read")
 	b.NewFunctionBuilder().WithFunc(h.smtpResponseClose).Export("smtp_response_close")
+	// 进程内状态 KV（receive → send 的短生命周期凭证桥接，如微信 context_token）
+	b.NewFunctionBuilder().WithFunc(h.stateSet).Export("state_set")
+	b.NewFunctionBuilder().WithFunc(h.stateGet).Export("state_get")
 	_, err := b.Instantiate(ctx)
 	return err
 }
