@@ -21,4 +21,23 @@ func TestServeNative(t *testing.T) {
 	Serve(echoBot{})
 	require.Equal(t, 200, HandleSend(SendRequest{}).StatusCode)
 	require.Equal(t, true, HandleValidate(map[string]any{})["ok"])
+	require.NotNil(t, HandleReceive(ReceiveRequest{}).Error)
+}
+
+type recvBot struct{ echoBot }
+
+func (recvBot) Receive(context.Context, ReceiveRequest) ([]InboundMessage, error) {
+	return []InboundMessage{{ChatID: "c1", Content: "hi"}}, nil
+}
+
+func TestHandleReceiveNative(t *testing.T) {
+	Serve(recvBot{})
+	resp := HandleReceive(ReceiveRequest{TimeoutMS: 100})
+	require.Nil(t, resp.Error)
+	require.Len(t, resp.Messages, 1)
+	require.Equal(t, "hi", resp.Messages[0].Content)
+
+	// 重新 Serve 一个非 Receiver bot 必须清掉旧 receiver
+	Serve(echoBot{})
+	require.Equal(t, "no_receiver", HandleReceive(ReceiveRequest{}).Error.Code)
 }

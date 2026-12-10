@@ -39,12 +39,14 @@ internal/modules/inbox      inbox items / digest configs / digest worker
 internal/modules/subscriber    subscriber preferences / quiet window / subscriber->channel resolve
 internal/modules/apikey     API keys (sha256-only storage) / APIKeyAuth middleware / management API
 internal/modules/ext           integrator surface: /api/v1/ext/send/quick + /ext/agent/ack
+internal/modules/receive     bidirectional bot receive loops / IM commands / inbox recording
 frontend                       Vue3+TS+Vite admin SPA; pnpm only (no npm); build -> ../web/dist
 web                            go:embed of frontend dist; served via spa.NoRoute handler
 pkg/botplugin            manifest/message/ABI types
-pkg/botplugin/wasm       wazero host: loader, pool, ABI, HTTP imports, guard
-sdk/go/botplugin         plugin-side SDK; exports the ABI
-bots/<name>              bot main packages (init -> Serve); 13 HTTP bots（P6 批次后）
+pkg/botplugin/wasm       wazero host: loader, pool, ABI, HTTP imports, guard, receive loops
+sdk/go/botplugin         plugin-side SDK; exports the ABI (optional Receiver)
+bots/<name>              bot main packages (init -> Serve); 18 bots（P6/P7 批次后）
+internal/testkit/fixtures  test-only bots (longpoll receive fixture)
 tests/e2e                cross-module + WASM E2E
 api/openapi              HTTP contract
 ```
@@ -106,8 +108,32 @@ imports `modules`; bot plugins never import `internal/...`.
 - Confirm = approve→running / deny→done(+reason) / done→done; ack metadata
   (`last_ack_action`) feeds the agent-side poll
   `GET /api/v1/ingest/{token}/agent/ack?session_id=` (token-gated, auth-free).
-- IM 指令确认（`ok/deny <id>`）needs receive-capable bots — deferred to the
-  inbound bot batch; the HTTP confirm endpoint is the same state machine.
+- IM 指令确认（`ok/approve/deny/done <会话ID>`）由 P8 receive 链路承载：指令经
+  `receive.Sink` 调同一个 `Confirm` 状态机，回执经 outbox 发回同一通道；非指令
+  消息落站内收件箱。会话 ID 必须是 ULID 形态才按指令处理。
+
+## Bidirectional bots / receive ABI（P8）
+
+- A receive-capable bot gets ONE dedicated WASM instance per channel
+  (`bot/receive-<channelID>`), never returned to the send pool — long-poll
+  cursors live in guest memory and must not interleave with sends.
+- `receive.Manager` reconciles every minute: discovers enabled channels of
+  receive-capable types (`channelApp.ListSnapshots`, system scope, decrypted
+  config), starts loops, restarts on `updated_at` change, stops on
+  disable/archive; per-channel failures never abort the sweep.
+- Loop: `bot_receive` → deliver messages synchronously → next poll. Guest
+  errors back off 1s→30s on the same instance; traps/call timeouts destroy and
+  recreate the instance. Metrics: `octopus_bot_receive_total{bot,status}`,
+  `octopus_bot_receive_messages_total`.
+- Sink: `ok|approve <ULID>` / `deny <ULID> [reason]` / `done <ULID>` →
+  agent confirm (operator = from_name), reply enqueued to the SAME channel via
+  outbox. Anything else → inbox item (source = channel type). Empty content
+  skipped; internal errors are never echoed to chat (generic failure reply).
+  Authorization = chat membership: bind receive channels to private chats; any
+  member can confirm sessions owned by the channel owner.
+- Test-only reference implementation: `internal/testkit/fixtures/longpoll`
+  (HTTP long-poll fixture, loopback capability); production WS/polling bots
+  plug in without host changes.
 
 ## Ingress（P1）
 
@@ -134,12 +160,19 @@ imports `modules`; bot plugins never import `internal/...`.
 ## WASM bot contract
 
 Guest exports: `bot_manifest`, `bot_validate`, `bot_send`, `bot_alloc`,
-`bot_free`; reactor `_initialize` called by host. Host imports module `octopus`:
+`bot_free`; receive-capable bots additionally export `bot_receive`
+(`capabilities.receive=true`, optional — old bots unaffected). Reactor
+`_initialize` called by host. Host imports module `octopus`:
 `http_request`, `http_response_len`, `http_response_read`,
 `http_response_close`, `log`, `now_ms`. Pointer/length is
 `(ptr<<32)|len`.
 
-- `Serve(bot)` must be called from plugin `init()` (runs during `_initialize`).
+- `Serve(bot)` must be called from plugin `init()` (runs during `_initialize`);
+  implementing the optional `Receiver` interface (`Receive(ctx, req)`) makes
+  Serve wire `bot_receive` automatically.
+- `bot_receive(ptr,size)` takes JSON `{"timeout_ms":N,"config":{...}}` and
+  returns `{"messages":[...],"error":{...}}`; config is sent on every call so
+  channel config updates take effect without a configure step.
 - Host: compile once, instance pool (default 4), 512 memory pages, 30s call
   timeout, 8MiB response cap; timeout/crash destroys and refills the instance.
 - Load is fail-fast: bad module, bad manifest, duplicate name -> startup error.

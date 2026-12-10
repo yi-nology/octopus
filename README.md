@@ -10,11 +10,13 @@
 - **P3（已落地）**：站内收件箱 + 订阅偏好 + digest —— `inbox_items`（每条实际投递事件落箱，unread/source/priority 过滤、单条/全部已读、未读数）、`subscribers` 订阅偏好（偏好通道、来源过滤、免打扰窗口跨午夜、urgent 直通；规则动作 `subscribers: ["uid"]` 与直连通道合并去重）、digest 定时摘要（`digest_configs` + 内置 hourly worker 聚合未消化行 → 摘要出站 → 标记；发送失败不标记下轮重聚合）。
 - **P4（已落地）**：集成方 API Key —— `api_keys` 只存 sha256（`ok_` 前缀索引定位），明文仅创建响应返回一次；`X-API-Key`/`Bearer ok_…` 鉴权中间件（先剥伪造 X-Auth 头、常数时间比对、无效/停用同一 401、按 key 令牌桶 429+Retry-After、注入归属人身份、last_used_at 60s 节流回写）；`/api/v1/ext/send/quick` 与 `/api/v1/ext/agent/ack` 使用面。
 - **P5（已落地）**：Vue 3 管理台 —— Dashboard / 通道 / 接入端点 / 模板 / 发送 / 工单 / Agent 会话 / 收件箱 / 订阅 / API 密钥 / Digest / Bot 插件 12 页；通道表单按 bot manifest 动态渲染；产物 `go:embed` 进二进制（`web/dist`），SPA history 回退。
+- **P6/P7（已落地）**：bot 插件扩展到 18 个（slack/discord/dingtalk_bot/kook/qq_official/line/matrix/mattermost/satori + 微信/企微/钉钉/飞书应用消息 + email SMTP）；SMTP 走新增的 `smtp_request` host import 与 `private` 网络能力（内网中继）。
+- **P8（已落地）**：双向 bot receive ABI —— `capabilities.receive` + 可选 `bot_receive` 导出（每次携带完整 config），host 为每个通道维护独占长轮询实例（发送池隔离、错误退避、trap 重建）；`internal/modules/receive` 自动发现/启停/热更通道循环，IM 指令 `ok/approve|deny|done <ULID>` 接 agent 确认状态机并回执同一通道，普通消息落站内收件箱。
 
 ## 5 分钟跑通（本地，SQLite）
 
 ```bash
-make bots         # 构建 4 个 plugins/bots/*.wasm（约 6.6MB/个）
+make bots         # 构建 18 个 plugins/bots/*.wasm
 make frontend     # 构建管理台前端（产物 web/dist，go:embed）
 make run          # migrate + :8080；run 自动依赖 bots + build（含 frontend）
 ```
@@ -131,7 +133,6 @@ bot 从第一天就是插件：主二进制不包含任何具体通道代码。
 | `matrix` | `homeserver_url`, `access_token`, `room_id` | public, loopback |
 | `mattermost` | `server_url`, `access_token`, `channel_id` | public |
 | `satori` | `api_base`, `token`, `channel_id` | public, loopback |
-
 | `wechat_mp` | `app_id`, `app_secret`, `template_id`, `to_user`, `url`? | public |
 | `wechat_app` | `corp_id`, `secret`, `agent_id`, `to_user`?, `msg_type`? | public |
 | `dingtalk_work` | `app_key`, `app_secret_dt`, `agent_id_dt`, `dept_id`?, `msg_type`? | public |
@@ -139,13 +140,24 @@ bot 从第一天就是插件：主二进制不包含任何具体通道代码。
 
 | `email` | `smtp_host`, `smtp_port`?, `username`, `password`, `from`, `recipients`, `subject`? | public, private |
 
-未迁移（后续批次，原因见 `docs/superpowers/specs/2026-12-09-octopus-v2-p7-appmsg-design.md`）：`wecom_bot`/`weixin_claw`/`openclaw`（双向长连接，依赖 receive ABI）；入向 `prometheus`/`zeus`/`agent` 由 P1 ingress 解析器承载。
+未迁移（后续批次，原因见 `docs/superpowers/specs/2026-12-09-octopus-v2-p7-appmsg-design.md`）：`wecom_bot`/`weixin_claw`/`openclaw` —— receive ABI（P8）已就绪，待各平台协议插件落地；入向 `prometheus`/`zeus`/`agent` 由 P1 ingress 解析器承载。
 
-- 插件 ABI：`bot_manifest` / `bot_validate` / `bot_send` / `bot_alloc` / `bot_free`，JSON over linear memory。
-- host imports：`http_request` / `http_response_len` / `http_response_read` / `http_response_close` / `log` / `now_ms`。
+## IM 指令确认（双向 bot）
+
+manifest `capabilities.receive=true` 的 bot 通道会自动启动独占收消息循环（每分钟发现新增/变更通道，配置更新自动重启）。在绑定聊天里回复：
+
+- `ok <会话ID>` / `approve <会话ID>` —— 确认放行（会话回到 running）
+- `deny <会话ID> [原因]` —— 拒绝（终态 done，记录原因）
+- `done <会话ID>` —— 结束会话
+
+回执经 outbox 发回同一通道；其他消息落站内收件箱。会话 ID 是 agent 通知里的 ULID（26 位）。收消息实例与发送池隔离，错误退避 1s→30s，trap/超时自动重建。
+
+- 插件 ABI：`bot_manifest` / `bot_validate` / `bot_send` / `bot_alloc` / `bot_free`，JSON over linear memory；双向 bot 另导出 `bot_receive`（`capabilities.receive=true`，入参 `{timeout_ms,config}`）。
+- host imports：`http_request` / `http_response_len` / `http_response_read` / `http_response_close` / `log` / `now_ms`（email 另用 `smtp_request` / `smtp_response_*`）。
 - 沙箱：wazero、无 fs/env/socket、512 pages 内存上限、30s 调用超时、8MiB 响应上限、实例池（默认 4）。
+- receive：每个通道独占一个实例，循环 `bot_receive`；guest 报错退避 1s→30s，trap/超时销毁重建，指标 `octopus_bot_receive_total{bot,status}`。
 - `allow_loopback` 仅对 manifest `network` 含 `loopback` 的插件生效；私网/链路本地/未指定地址一律拒绝。
-- 插件源码在 `bots/<name>/main.go`，SDK 在 `sdk/go/botplugin`，host 在 `pkg/botplugin/wasm`。
+- 插件源码在 `bots/<name>/main.go`，SDK 在 `sdk/go/botplugin`，host 在 `pkg/botplugin/wasm`；receive 测试 fixture 在 `internal/testkit/fixtures/longpoll`。
 
 构建：
 

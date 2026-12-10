@@ -21,6 +21,7 @@ type plugin struct {
 	compiled wazero.CompiledModule
 	pool     chan *instance
 	nextID   atomic.Int64
+	recvSeq  atomic.Int64
 }
 
 type instance struct {
@@ -99,7 +100,13 @@ func (h *Host) release(ctx context.Context, p *plugin, inst *instance, bad bool)
 }
 
 func (h *Host) readManifest(ctx context.Context, mod api.Module) (botplugin.Manifest, error) {
-	raw, err := h.callJSON(ctx, mod, "bot_manifest", nil)
+	// 启动期读 manifest 与发送调用解耦：配置成很小的 CallTimeout（如测试 100ms）
+	// 不应让高负载下的首次实例化误判为坏插件。
+	timeout := h.opts.CallTimeout
+	if timeout < 30*time.Second {
+		timeout = 30 * time.Second
+	}
+	raw, err := h.callJSONTimeout(ctx, mod, "bot_manifest", nil, timeout)
 	if err != nil {
 		return botplugin.Manifest{}, err
 	}

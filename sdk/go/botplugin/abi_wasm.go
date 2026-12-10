@@ -65,6 +65,15 @@ func botSend(ptr, size uint32) uint64 {
 //go:wasmexport bot_alloc
 func botAlloc(size uint32) uint32 { return alloc(size) }
 
+//go:wasmexport bot_receive
+func botReceive(ptr, size uint32) uint64 {
+	var req core.ReceiveRequest
+	if err := json.Unmarshal(bytesAt(ptr, size), &req); err != nil {
+		return retJSON(core.ReceiveResponse{Error: &core.PluginError{Code: "invalid_json", Message: err.Error()}})
+	}
+	return retJSON(HandleReceive(req))
+}
+
 //go:wasmexport bot_free
 func botFree(ptr, size uint32) {
 	allocs.Delete(ptr)

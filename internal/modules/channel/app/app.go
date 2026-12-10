@@ -194,6 +194,32 @@ func (a *App) GetSnapshotByID(ctx context.Context, channelID uint64) (*port.Snap
 	return a.snapshot(ctx, ch)
 }
 
+// ListSnapshots 系统面只读：某类型的全部启用通道（全 owner，含解密 secret）。
+// 仅供进程内后台组件（receive manager 等）使用，不经 HTTP 暴露。
+func (a *App) ListSnapshots(ctx context.Context, typ string) ([]*port.Snapshot, error) {
+	const pageSize = 200
+	out := make([]*port.Snapshot, 0, pageSize)
+	for page := 1; ; page++ {
+		rows, total, err := a.repo.List(ctx, port.ListFilter{
+			All: true, Type: typ, Status: string(domain.StatusEnabled), Page: page, PageSize: pageSize,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, ch := range rows {
+			snap, err := a.snapshot(ctx, ch)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, snap)
+		}
+		if len(rows) == 0 || int64(page*pageSize) >= total {
+			break
+		}
+	}
+	return out, nil
+}
+
 func (a *App) snapshot(ctx context.Context, ch *domain.Channel) (*port.Snapshot, error) {
 	cred, err := a.repo.GetCredential(ctx, ch.ID)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {

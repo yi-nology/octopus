@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/tetratelabs/wazero/api"
 )
@@ -13,7 +14,14 @@ func decodeReturn(v uint64) (ptr, size uint32) {
 }
 
 func (h *Host) callJSON(ctx context.Context, mod api.Module, fn string, payload []byte) ([]byte, error) {
-	cctx, cancel := context.WithTimeout(ctx, h.opts.CallTimeout)
+	return h.callJSONTimeout(ctx, mod, fn, payload, h.opts.CallTimeout)
+}
+
+// callJSONTimeout 与 callJSON 相同，但显式指定 guest 调用预算（receive 长轮询用）。
+func (h *Host) callJSONTimeout(ctx context.Context, mod api.Module, fn string, payload []byte,
+	timeout time.Duration,
+) ([]byte, error) {
+	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	alloc := mod.ExportedFunction("bot_alloc")

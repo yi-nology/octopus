@@ -48,6 +48,11 @@ import (
 	ingressworker "github.com/yi-nology/octopus-v2/internal/modules/ingress/adapter/worker"
 	ingressapp "github.com/yi-nology/octopus-v2/internal/modules/ingress/app"
 	ingresshttp "github.com/yi-nology/octopus-v2/internal/modules/ingress/transport/http"
+	receiveagent "github.com/yi-nology/octopus-v2/internal/modules/receive/adapter/agent"
+	receivechannel "github.com/yi-nology/octopus-v2/internal/modules/receive/adapter/channelapp"
+	receivedelivery "github.com/yi-nology/octopus-v2/internal/modules/receive/adapter/delivery"
+	receiveinbox "github.com/yi-nology/octopus-v2/internal/modules/receive/adapter/inbox"
+	receiveapp "github.com/yi-nology/octopus-v2/internal/modules/receive/app"
 	subscribermysql "github.com/yi-nology/octopus-v2/internal/modules/subscriber/adapter/mysql"
 	subscriberapp "github.com/yi-nology/octopus-v2/internal/modules/subscriber/app"
 	subscriberhttp "github.com/yi-nology/octopus-v2/internal/modules/subscriber/transport/http"
@@ -184,6 +189,17 @@ func main() {
 	async.Supervise(ctx, reminderW.Run, async.WithTask("agent-reminder-worker"))
 	digestW := inboxworker.NewDigestWorker(inboxApp, time.Hour)
 	async.Supervise(ctx, digestW.Run, async.WithTask("digest-worker"))
+
+	// 双向 bot：receive-capable 通道各一独占长轮询实例（IM 指令确认 + 收件箱）
+	receiveSink := receiveapp.NewSink(
+		receiveagent.New(agentApp),
+		receivedelivery.New(deliveryApp),
+		receiveinbox.New(inboxApp),
+		clock.System{},
+	)
+	receiveMgr := receiveapp.NewManager(botHost, receivechannel.New(channelApp), receiveSink,
+		receiveapp.ManagerOptions{})
+	async.Supervise(ctx, receiveMgr.Run, async.WithTask("receive-manager"))
 
 	h.Spin()
 }

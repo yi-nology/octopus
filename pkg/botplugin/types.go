@@ -173,3 +173,25 @@ type PluginError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
+
+// ReceiveRequest 是 bot_receive 的入参：每次调用都带完整配置（通道配置热更即时生效）。
+type ReceiveRequest struct {
+	Config    map[string]any `json:"config"`
+	TimeoutMS int64          `json:"timeout_ms"`
+}
+
+// InboundMessage 是 receive ABI 的一条入站消息（guest → host）。
+type InboundMessage struct {
+	ChatID       string `json:"chat_id,omitempty"`
+	FromID       string `json:"from_id,omitempty"`
+	FromName     string `json:"from_name,omitempty"`
+	Content      string `json:"content"`
+	Raw          string `json:"raw,omitempty"`
+	ReceivedAtMS int64  `json:"received_at_ms,omitempty"`
+}
+
+// ReceiveResponse 是 bot_receive 的返回值：error 非空表示本次拉取失败（可退避重试）。
+type ReceiveResponse struct {
+	Messages []InboundMessage `json:"messages,omitempty"`
+	Error    *PluginError     `json:"error,omitempty"`
+}
