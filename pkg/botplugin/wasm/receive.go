@@ -109,6 +109,7 @@ func (h *Host) closeReceiveInstance(inst *instance) {
 		return
 	}
 	h.caps.Delete(inst.name)
+	h.closeWSByOwner(inst.name)
 	_ = inst.mod.Close(context.Background())
 }
 

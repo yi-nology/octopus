@@ -60,6 +60,9 @@ type Host struct {
 	caps       sync.Map // module name -> networkCaps
 	responses  sync.Map // int32 -> []byte
 	kv         sync.Map // "bot\x00key" -> string (state_get/state_set)
+	wsMu       sync.Mutex
+	ws         map[int32]*wsConn
+	wsNext     int32
 	nextHandle int32
 	mu         sync.Mutex
 }
@@ -81,6 +84,7 @@ func New(ctx context.Context, dir string, opts Options) (*Host, error) {
 		),
 		opts:    opts,
 		plugins: map[string]*plugin{},
+		ws:      map[int32]*wsConn{},
 	}
 	if _, err := wasi_snapshot_preview1.Instantiate(ctx, h.runtime); err != nil {
 		_ = h.runtime.Close(ctx)
@@ -129,6 +133,12 @@ func (h *Host) Manifest(name string) (botplugin.Manifest, bool) {
 }
 
 func (h *Host) Close(ctx context.Context) error {
+	h.wsMu.Lock()
+	for id, c := range h.ws {
+		c.close()
+		delete(h.ws, id)
+	}
+	h.wsMu.Unlock()
 	if h.runtime == nil {
 		return nil
 	}

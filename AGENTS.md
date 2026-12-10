@@ -140,7 +140,11 @@ imports `modules`; bot plugins never import `internal/...`.
   the cursor; stores the latest per-message `context_token` in host state KV
   keyed by bot_token+user so the pooled send instance can reply), `slack`
   (conversations.history poll, needs bot_token + history scopes; auth.test
-  caches the bot user id; filters self/bot/subtyped/empty messages). Cursors
+  caches the bot user id; filters self/bot/subtyped/empty messages),
+  `wecom_bot` AIBot (host WebSocket `wss://openws.work.weixin.qq.com`:
+  aibot_subscribe handshake, 25s ping with 2-missed-pong reconnect, text
+  callbacks only; stores ws handle + last callback req_id in state KV so the
+  send pool replies with aibot_respond_msg on the same connection). Cursors
   live in the dedicated guest instance; on restart telegram may replay recent
   updates but matrix/mattermost/slack intentionally skip backlog. Telegram Bot
   API allows only ONE getUpdates consumer per bot token — create at most one
@@ -152,10 +156,12 @@ imports `modules`; bot plugins never import `internal/...`.
 - Receive budgets: default poll 40s (covers iLink's 35s hold), receive call
   timeout 50s, guest HTTP ceiling 60s; send calls remain bounded by the 30s
   send CallTimeout.
-- `wecom_bot` ships as a send-only group-robot webhook bot (text/markdown/
-  image + JSON passthrough); its AIBot WebSocket inbound still needs a host
-  socket/WS import. `openclaw` remains send-only by design. Test-only
-  reference implementation remains `internal/testkit/fixtures/longpoll`.
+- `wecom_bot` supports both shapes: group-robot webhook outbound (text/
+  markdown/image + JSON passthrough) and AIBot WebSocket bidirectional
+  (bot_id+bot_secret; one octopus instance per AIBot — a second connection
+  kicks the first via disconnected_event). `openclaw` remains send-only by
+  design. Test-only reference implementation remains
+  `internal/testkit/fixtures/longpoll`.
 
 ## Ingress（P1）
 
@@ -188,8 +194,10 @@ Guest exports: `bot_manifest`, `bot_validate`, `bot_send`, `bot_alloc`,
 `http_request`, `http_response_len`, `http_response_read`,
 `http_response_close`, `log`, `now_ms`, `state_get`/`state_set`
 (process-local KV for bridging short-lived receive credentials to the send
-pool; namespaced per bot, lost on restart). Pointer/length is
-`(ptr<<32)|len`.
+pool; namespaced per bot, lost on restart), `ws_open`/`ws_read`/`ws_write`/
+`ws_close` (host-side WebSocket for bidirectional bots; dialer re-validates
+resolved IPs at connect time, connections are closed when their owning guest
+instance is destroyed). Pointer/length is `(ptr<<32)|len`.
 
 - `Serve(bot)` must be called from plugin `init()` (runs during `_initialize`);
   implementing the optional `Receiver` interface (`Receive(ctx, req)`) makes
@@ -210,7 +218,7 @@ pool; namespaced per bot, lost on restart). Pointer/length is
   plus email via the smtp_request/smtp_response_* host imports; P8 added
   weixin_claw + wecom_bot (20 total; in-instance token cache with 300s early expiry; SMTP
   guard = checkHost with an explicit "private" capability for internal relays).
-  `wecom_bot` (WS) still deferred: needs a host socket/WS import.
+  P8 also added host WebSocket imports for the wecom AIBot connection.
 
 ## Conventions
 

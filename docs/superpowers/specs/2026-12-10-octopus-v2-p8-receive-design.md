@@ -140,19 +140,25 @@ async.Supervise(ctx, receiveMgr.Run, async.WithTask("receive-manager"))
 | `mattermost` | `GET /api/v4/channels/{id}/posts?since=ms` | 最大 `create_at`（首轮从当前时刻起） | 自身 user_id、`type!=""` 系统消息、空正文 |
 | `weixin_claw` | `POST /ilink/bot/getupdates`（hold 35s） | `get_updates_buf`；首批只取游标 | 仅配置 to_user_id、文本 item |
 | `slack` | `GET conversations.history?oldest=&inclusive=false` | 最大 `ts`；首轮取最新一条 | 自身/机器人/子类型事件/空正文；需 history scope |
+| `wecom_bot` | host WebSocket `wss://openws.work.weixin.qq.com`（AIBot） | WS 长连接 + `req_id` | 文本回调；心跳 25s、连续 2 次无 pong 重连 |
 
 双模式 bot 用 manifest `receive_required` 声明启动收消息所需的配置键
-（如 slack 需要 `bot_token`+`channel`）：不满足时 `StartReceive` 返回
-`ErrReceiveUnsupported`，manager 记住该配置版本不再重试——webhook-only
-通道不会产生无意义的错误日志或实例化。
+（如 slack 需要 `bot_token`+`channel`，wecom_bot 需要 `bot_id`+`bot_secret`）：
+不满足时 `StartReceive` 返回 `ErrReceiveUnsupported`，manager 记住该配置
+版本不再重试——webhook-only 通道不会产生无意义的错误日志或实例化。
 
-`wecom_bot` 群机器人 webhook 出站已落地（text/markdown/image/JSON 透传）；
-智能机器人 AIBot 的 WS 入站仍需 host socket/WS import，待后续批次。
+AIBot WS 桥接：host 新增 `ws_open/ws_read/ws_write/ws_close` import（拨号层
+重新解析并校验 IP，防 DNS rebinding）。receive 实例完成 `aibot_subscribe`
+握手并把 WS handle + 最近回调 `req_id` 写入 host `state_set`；发送池实例在
+`bot_send` 里读回后发送 `aibot_respond_msg`（AIBot 只接受带该 req_id 的回复）。
+连接归属 guest 实例，实例销毁时 host 关闭其全部 WS。同一 AIBot 只允许一个
+octopus 实例（第二个连接会收到 `disconnected_event` 互踢）。
+
+`wecom_bot` 同时保留群机器人 webhook 出站（text/markdown/image/JSON 透传）。
 
 微信回执桥接：Receive 把每条消息的 `context_token` 写入 host `state_set`
 （key=`ctx:<bot_token>|<user>`，按插件名隔离），发送池实例在 `bot_send` 里
 `state_get` 取最新 token 后调 sendmessage。进程内存储，重启后需等一条新入站
 消息才能回复（与 iLink 语义一致：token 必须来自真实入站消息）。
 
-未落地及原因：`wecom_bot` AIBot WS 入站（帧协议需要 host socket/WS import；
-群机器人 webhook 出站已支持）、`openclaw`（本机网关仅出站语义）。
+未落地及原因：`openclaw`（本机网关仅出站语义）。

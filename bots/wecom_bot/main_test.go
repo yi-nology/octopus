@@ -72,6 +72,8 @@ func TestWecomBotJSONPassthrough(t *testing.T) {
 }
 
 func TestWecomBotValidate(t *testing.T) {
-	require.NoError(t, wecomBot{}.Validate(map[string]any{"webhook_url": "https://qyapi.weixin.qq.com/x"}))
-	require.Error(t, wecomBot{}.Validate(map[string]any{}))
+	require.NoError(t, (&wecomBot{}).Validate(map[string]any{"webhook_url": "https://qyapi.weixin.qq.com/x"}))
+	require.NoError(t, (&wecomBot{}).Validate(map[string]any{"bot_id": "b", "bot_secret": "s"}))
+	require.Error(t, (&wecomBot{}).Validate(map[string]any{}))
+	require.Error(t, (&wecomBot{}).Validate(map[string]any{"bot_id": "b"}))
 }

@@ -67,11 +67,26 @@ func checkHost(ctx context.Context, host string, allowLoopback bool, caps networ
 }
 
 func checkURL(ctx context.Context, raw string, allowLoopback bool, caps networkCaps) error {
+	return checkURLCaps(ctx, raw, allowLoopback, caps, "http", "https")
+}
+
+// checkWSURL WebSocket 出站守卫（ws/wss 与 http 同一主机/网段规则）。
+func checkWSURL(ctx context.Context, raw string, allowLoopback bool, caps networkCaps) error {
+	return checkURLCaps(ctx, raw, allowLoopback, caps, "ws", "wss")
+}
+
+func checkURLCaps(ctx context.Context, raw string, allowLoopback bool, caps networkCaps, schemes ...string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return err
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
+	okScheme := false
+	for _, s := range schemes {
+		if u.Scheme == s {
+			okScheme = true
+		}
+	}
+	if !okScheme {
 		return fmt.Errorf("unsupported scheme %q", u.Scheme)
 	}
 	host := u.Hostname()
@@ -89,18 +104,26 @@ func checkURL(ctx context.Context, raw string, allowLoopback bool, caps networkC
 		return err
 	}
 	for _, ip := range ips {
-		if ip.IP.IsLoopback() {
-			if !allowLoopback || !caps.loopback {
-				return fmt.Errorf("loopback target denied")
-			}
-			continue
+		if err := checkWSIP(ip.IP, allowLoopback, caps); err != nil {
+			return err
 		}
-		if !caps.public {
-			return fmt.Errorf("public network capability not granted")
+	}
+	return nil
+}
+
+// checkWSIP 是 URL/WS 出站共用的单 IP 规则（loopback 需能力+allowLoopback）。
+func checkWSIP(ip net.IP, allowLoopback bool, caps networkCaps) error {
+	if ip.IsLoopback() {
+		if !allowLoopback || !caps.loopback {
+			return fmt.Errorf("loopback target denied")
 		}
-		if ip.IP.IsPrivate() || ip.IP.IsLinkLocalUnicast() || ip.IP.IsUnspecified() || ip.IP.IsMulticast() {
-			return fmt.Errorf("protected address denied")
-		}
+		return nil
+	}
+	if !caps.public {
+		return fmt.Errorf("public network capability not granted")
+	}
+	if ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return fmt.Errorf("protected address denied")
 	}
 	return nil
 }

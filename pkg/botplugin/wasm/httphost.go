@@ -47,6 +47,11 @@ func (h *Host) instantiateHostModule(ctx context.Context) error {
 	// 进程内状态 KV（receive → send 的短生命周期凭证桥接，如微信 context_token）
 	b.NewFunctionBuilder().WithFunc(h.stateSet).Export("state_set")
 	b.NewFunctionBuilder().WithFunc(h.stateGet).Export("state_get")
+	// WebSocket 长连接（双向 bot，如企微 AIBot）
+	b.NewFunctionBuilder().WithFunc(h.wsOpen).Export("ws_open")
+	b.NewFunctionBuilder().WithFunc(h.wsRead).Export("ws_read")
+	b.NewFunctionBuilder().WithFunc(h.wsWrite).Export("ws_write")
+	b.NewFunctionBuilder().WithFunc(h.wsClose).Export("ws_close")
 	_, err := b.Instantiate(ctx)
 	return err
 }
