@@ -18,6 +18,7 @@ type fakeHost struct {
 	mu        sync.Mutex
 	starts    []string
 	stopped   []string
+	reject    map[string]bool // instanceKey → ErrReceiveUnsupported
 }
 
 func (f *fakeHost) Manifests() []botplugin.Manifest { return f.manifests }
@@ -27,7 +28,11 @@ func (f *fakeHost) StartReceive(_ context.Context, bot, instanceKey string, cfg 
 ) (func(), error) {
 	f.mu.Lock()
 	f.starts = append(f.starts, bot+"/"+instanceKey)
+	rejected := f.reject[instanceKey]
 	f.mu.Unlock()
+	if rejected {
+		return nil, wasm.ErrReceiveUnsupported
+	}
 	return func() {
 		f.mu.Lock()
 		f.stopped = append(f.stopped, bot+"/"+instanceKey)
@@ -102,6 +107,41 @@ func TestManagerRunStopsOnCancel(t *testing.T) {
 	}
 	require.Equal(t, 0, m.Running())
 	require.Len(t, host.stopped, 1)
+}
+
+func TestManagerSkipsUnsupportedConfigUntilVersionChanges(t *testing.T) {
+	host := &fakeHost{
+		manifests: []botplugin.Manifest{receiveManifest("slack")},
+		reject:    map[string]bool{"ch1": true},
+	}
+	src := &fakeSource{chans: map[string][]port.Channel{
+		"slack": {{PublicID: "ch1", OwnerID: "u1", Type: "slack", Version: "v1"}},
+	}}
+	m := NewManager(host, src, nopHandler{}, ManagerOptions{Interval: time.Hour})
+	ctx := context.Background()
+
+	m.reconcile(ctx)
+	require.Equal(t, 0, m.Running())
+	require.Equal(t, []string{"slack/ch1"}, host.starts)
+
+	// 同样的不满足配置：不重复尝试（避免日志/实例化抖动）
+	m.reconcile(ctx)
+	require.Equal(t, []string{"slack/ch1"}, host.starts)
+
+	// 配置变化后重试一次
+	src.chans["slack"] = []port.Channel{{PublicID: "ch1", OwnerID: "u1", Type: "slack", Version: "v2"}}
+	m.reconcile(ctx)
+	require.Equal(t, 0, m.Running())
+	require.Len(t, host.starts, 2)
+
+	// 配置补齐后正常启动
+	host.mu.Lock()
+	host.reject["ch1"] = false
+	host.mu.Unlock()
+	src.chans["slack"] = []port.Channel{{PublicID: "ch1", OwnerID: "u1", Type: "slack", Version: "v3"}}
+	m.reconcile(ctx)
+	require.Equal(t, 1, m.Running())
+	require.Len(t, host.starts, 3)
 }
 
 type nopHandler struct{}

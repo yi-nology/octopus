@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -29,6 +30,8 @@ type Manager struct {
 
 	mu      sync.Mutex
 	running map[string]*loop
+	// disabled 记录「配置不满足 receive 前置条件」的通道及其版本，避免每轮重试。
+	disabled map[string]string
 }
 
 type loop struct {
@@ -42,7 +45,8 @@ func NewManager(host port.Host, src port.ChannelSource, handler port.Handler, op
 	}
 	return &Manager{
 		host: host, src: src, handler: handler, opts: opts,
-		log: slog.Default().With("component", "receive-manager"), running: map[string]*loop{},
+		log:     slog.Default().With("component", "receive-manager"),
+		running: map[string]*loop{}, disabled: map[string]string{},
 	}
 }
 
@@ -88,6 +92,11 @@ func (m *Manager) reconcile(ctx context.Context) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for id := range m.disabled {
+		if _, ok := want[id]; !ok {
+			delete(m.disabled, id)
+		}
+	}
 	for id, l := range m.running {
 		d, ok := want[id]
 		if ok && d.channel.Version == l.version {
@@ -105,6 +114,9 @@ func (m *Manager) reconcile(ctx context.Context) {
 		if _, ok := m.running[id]; ok {
 			continue
 		}
+		if v, ok := m.disabled[id]; ok && v == d.channel.Version {
+			continue
+		}
 		ch := d.channel
 		stop, err := m.host.StartReceive(ctx, ch.Type, ch.PublicID, ch.Config,
 			wasm.ReceiveOptions{Timeout: m.opts.Timeout},
@@ -112,9 +124,15 @@ func (m *Manager) reconcile(ctx context.Context) {
 				m.handler.HandleInbound(ctx, ch, msgs)
 			})
 		if err != nil {
-			m.log.Error("receive loop start failed", "channel", id, "bot", ch.Type, "error", err)
+			if errors.Is(err, wasm.ErrReceiveUnsupported) {
+				m.disabled[id] = ch.Version
+				m.log.Info("receive disabled for channel config", "channel", id, "bot", ch.Type, "reason", err)
+			} else {
+				m.log.Error("receive loop start failed", "channel", id, "bot", ch.Type, "error", err)
+			}
 			continue
 		}
+		delete(m.disabled, id)
 		m.running[id] = &loop{version: ch.Version, stop: stop}
 		m.log.Info("receive loop started", "channel", id, "bot", ch.Type, "owner", ch.OwnerID)
 	}

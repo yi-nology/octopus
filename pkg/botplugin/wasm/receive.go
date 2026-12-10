@@ -3,6 +3,7 @@ package wasm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -13,6 +14,10 @@ import (
 
 	"github.com/yi-nology/octopus-v2/pkg/botplugin"
 )
+
+// ErrReceiveUnsupported 表示该通道配置不满足 manifest receive_required
+// （如 slack 仅有 webhook_url），manager 应记录后跳过而不是反复重试。
+var ErrReceiveUnsupported = errors.New("receive unsupported for this config")
 
 // ReceiveOptions 控制单个 receive 循环的 guest 轮询预算。
 type ReceiveOptions struct {
@@ -49,6 +54,12 @@ func (h *Host) StartReceive(ctx context.Context, bot, instanceKey string, cfg ma
 	}
 	if !p.manifest.Capabilities.Receive {
 		return nil, fmt.Errorf("bot %q does not declare capabilities.receive", bot)
+	}
+	for _, key := range p.manifest.ReceiveRequired {
+		v, ok := cfg[key]
+		if !ok || v == nil || v == "" {
+			return nil, fmt.Errorf("%w: missing %s", ErrReceiveUnsupported, key)
+		}
 	}
 	inst, err := h.newReceiveInstance(ctx, p, instanceKey)
 	if err != nil {

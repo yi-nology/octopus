@@ -40,6 +40,9 @@ type Manifest struct {
 	Capabilities Capabilities  `json:"capabilities"`
 	Config       []ConfigField `json:"config"`
 	SecretFields []string      `json:"secret_fields"`
+	// ReceiveRequired 是启用 receive 循环所必需的配置键（双模式 bot：webhook-only
+	// 配置不启动收消息，避免无意义的重试）。空 = 任何合法配置都可 receive。
+	ReceiveRequired []string `json:"receive_required,omitempty"`
 }
 
 var nameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
@@ -75,6 +78,11 @@ func (m Manifest) Validate() error {
 	for _, s := range m.SecretFields {
 		if !keys[s] {
 			return fmt.Errorf("secret field %q not in config", s)
+		}
+	}
+	for _, s := range m.ReceiveRequired {
+		if !keys[s] {
+			return fmt.Errorf("receive_required field %q not in config", s)
 		}
 	}
 	return nil

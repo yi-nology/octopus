@@ -5,26 +5,43 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
 
 	bot "github.com/yi-nology/octopus-v2/sdk/go/botplugin"
 )
 
-type slack struct{}
+var slackAPIBase = "https://slack.com/api"
 
-func (slack) Manifest() bot.Manifest {
+// slack 支持两种模式：webhook_url 仅出站；bot_token+channel 出站 + receive
+// （conversations.history 轮询）。manifest receive_required 保证 webhook-only
+// 通道不会启动收消息循环。
+type slack struct {
+	selfID      string
+	lastTS      string
+	initialized bool
+}
+
+func (*slack) Manifest() bot.Manifest {
 	return bot.Manifest{
 		APIVersion: bot.APIV1, ABIVersion: 1, Name: "slack",
-		DisplayName: "Slack", Version: "1.0.0", Description: "Incoming Webhook / chat.postMessage",
-		Capabilities: bot.Capabilities{Send: true, Network: []string{"public"}},
+		DisplayName: "Slack", Version: "1.1.0",
+		Description:  "Incoming Webhook / chat.postMessage + conversations.history 轮询",
+		Capabilities: bot.Capabilities{Send: true, Receive: true, Network: []string{"public"}},
 		Config: []bot.ConfigField{
 			{Key: "webhook_url", Label: "Webhook URL", Type: "string"},
-			{Key: "bot_token", Label: "Bot Token", Type: "password"},
-			{Key: "channel", Label: "Channel", Type: "string"},
+			{Key: "bot_token", Label: "Bot Token", Type: "password", Help: "receive 需要，且需 channels:history/groups:history 权限"},
+			{Key: "channel", Label: "Channel", Type: "string", Help: "receive 需频道 ID（C…）；postMessage 也接受 #name"},
 		},
+		SecretFields:    []string{"webhook_url", "bot_token"},
+		ReceiveRequired: []string{"bot_token", "channel"},
 	}
 }
 
-func (slack) Validate(cfg map[string]any) error {
+func (*slack) Validate(cfg map[string]any) error {
 	wh, _ := cfg["webhook_url"].(string)
 	token, _ := cfg["bot_token"].(string)
 	if wh == "" && token == "" {
@@ -38,18 +55,15 @@ func (slack) Validate(cfg map[string]any) error {
 	return nil
 }
 
-func (slack) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse, error) {
+func (*slack) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse, error) {
 	webhook, _ := req.Config["webhook_url"].(string)
 	token, _ := req.Config["bot_token"].(string)
 	channel, _ := req.Config["channel"].(string)
 
-	body, _ := json.Marshal(map[string]any{"text": req.Message.Content})
 	if token != "" {
-		body, _ = json.Marshal(map[string]any{
-			"channel": channel, "text": req.Message.Content,
-		})
+		body, _ := json.Marshal(map[string]any{"channel": channel, "text": req.Message.Content})
 		resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
-			Method: http.MethodPost, URL: "https://slack.com/api/chat.postMessage",
+			Method: http.MethodPost, URL: slackAPIBase + "/chat.postMessage",
 			Headers: map[string]string{
 				"Content-Type":  "application/json",
 				"Authorization": "Bearer " + token,
@@ -59,20 +73,13 @@ func (slack) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse, e
 		if err != nil {
 			return bot.SendResponse{}, err
 		}
-		// Slack API 业务错误 HTTP 200 但 {"ok":false}
-		var biz struct {
-			OK bool `json:"ok"`
-		}
-		_ = json.Unmarshal(resp.Body, &biz)
-		if resp.Status < 200 || resp.Status >= 300 || !biz.OK {
-			return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
-		}
 		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
 	}
 
 	if webhook == "" {
 		return bot.SendResponse{}, fmt.Errorf("webhook_url is required")
 	}
+	body, _ := json.Marshal(map[string]any{"text": req.Message.Content})
 	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
 		Method: http.MethodPost, URL: webhook,
 		Headers: map[string]string{"Content-Type": "application/json"}, Body: body,
@@ -83,6 +90,150 @@ func (slack) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse, e
 	return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
 }
 
-func init() { bot.Serve(slack{}) }
+type slackMessage struct {
+	Type    string `json:"type"`
+	Subtype string `json:"subtype"`
+	User    string `json:"user"`
+	BotID   string `json:"bot_id"`
+	Text    string `json:"text"`
+	TS      string `json:"ts"`
+}
+
+type slackHistory struct {
+	OK       bool           `json:"ok"`
+	Error    string         `json:"error"`
+	Needed   string         `json:"needed"`
+	Messages []slackMessage `json:"messages"`
+}
+
+func slackGet(ctx context.Context, token, apiMethod string) (int, []byte, error) {
+	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
+		Method:        http.MethodGet,
+		URL:           slackAPIBase + "/" + apiMethod,
+		Headers:       map[string]string{"Authorization": "Bearer " + token},
+		TimeoutMS:     10000,
+		AllowLoopback: true,
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	return resp.Status, resp.Body, nil
+}
+
+func (s *slack) authTest(ctx context.Context, token string) error {
+	status, body, err := slackGet(ctx, token, "auth.test")
+	if err != nil {
+		return err
+	}
+	var out struct {
+		OK     bool   `json:"ok"`
+		Error  string `json:"error"`
+		UserID string `json:"user_id"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return fmt.Errorf("parse auth.test: %w", err)
+	}
+	if status != http.StatusOK || !out.OK {
+		return fmt.Errorf("auth.test status=%d %s", status, out.Error)
+	}
+	s.selfID = out.UserID
+	return nil
+}
+
+func (*slack) history(ctx context.Context, token, channel, oldest string, limit int) ([]slackMessage, error) {
+	q := url.Values{}
+	q.Set("channel", channel)
+	q.Set("limit", strconv.Itoa(limit))
+	if oldest != "" && oldest != "0" {
+		q.Set("oldest", oldest)
+		q.Set("inclusive", "false")
+	}
+	status, body, err := slackGet(ctx, token, "conversations.history?"+q.Encode())
+	if err != nil {
+		return nil, err
+	}
+	var out slackHistory
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, fmt.Errorf("parse conversations.history: %w", err)
+	}
+	if status != http.StatusOK || !out.OK {
+		return nil, fmt.Errorf("conversations.history status=%d %s needed=%s", status, out.Error, out.Needed)
+	}
+	return out.Messages, nil
+}
+
+func tsValue(ts string) float64 {
+	v, _ := strconv.ParseFloat(ts, 64)
+	return v
+}
+
+// Receive 轮询 conversations.history：首轮只取游标（不回放），此后按 oldest
+// 增量拉取；过滤自身/机器人/子类型事件与非文本消息。
+func (s *slack) Receive(ctx context.Context, req bot.ReceiveRequest) ([]bot.InboundMessage, error) {
+	token, _ := req.Config["bot_token"].(string)
+	channel, _ := req.Config["channel"].(string)
+	if token == "" || channel == "" {
+		return nil, fmt.Errorf("bot_token and channel are required for receive")
+	}
+	if s.selfID == "" {
+		if err := s.authTest(ctx, token); err != nil {
+			return nil, err
+		}
+	}
+
+	if !s.initialized {
+		latest, err := s.history(ctx, token, channel, "", 1)
+		if err != nil {
+			return nil, err
+		}
+		if len(latest) > 0 && tsValue(latest[0].TS) > 0 {
+			s.lastTS = latest[0].TS
+		} else {
+			// 空频道：从当前时刻起，避免把历史消息当 backlog 回放
+			s.lastTS = fmt.Sprintf("%d.000000", time.Now().Unix())
+		}
+		s.initialized = true
+		return nil, nil
+	}
+
+	msgs, err := s.history(ctx, token, channel, s.lastTS, 50)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(msgs, func(i, j int) bool { return tsValue(msgs[i].TS) < tsValue(msgs[j].TS) })
+
+	maxTS := tsValue(s.lastTS)
+	out := make([]bot.InboundMessage, 0, len(msgs))
+	for _, m := range msgs {
+		ts := tsValue(m.TS)
+		if ts <= tsValue(s.lastTS) {
+			continue
+		}
+		if ts > maxTS {
+			maxTS = ts
+		}
+		if m.Type != "message" || m.Subtype != "" || m.BotID != "" || m.User == "" || m.User == s.selfID {
+			continue
+		}
+		text := strings.TrimSpace(m.Text)
+		if text == "" {
+			continue
+		}
+		out = append(out, bot.InboundMessage{
+			ChatID:       channel,
+			FromID:       m.User,
+			FromName:     m.User,
+			Content:      text,
+			Raw:          m.TS,
+			ReceivedAtMS: int64(ts * 1000),
+		})
+	}
+	if maxTS > tsValue(s.lastTS) {
+		s.lastTS = strconv.FormatFloat(maxTS, 'f', 6, 64)
+	}
+	return out, nil
+}
+
+func init() { bot.Serve(&slack{}) }
 
 func main() {}

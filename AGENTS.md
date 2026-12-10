@@ -45,7 +45,7 @@ web                            go:embed of frontend dist; served via spa.NoRoute
 pkg/botplugin            manifest/message/ABI types
 pkg/botplugin/wasm       wazero host: loader, pool, ABI, HTTP imports, guard, receive loops
 sdk/go/botplugin         plugin-side SDK; exports the ABI (optional Receiver)
-bots/<name>              bot main packages (init -> Serve); 19 bots（P6/P7/P8 批次后）
+bots/<name>              bot main packages (init -> Serve); 20 bots（P6/P7/P8 批次后）
 internal/testkit/fixtures  test-only bots (longpoll receive fixture)
 tests/e2e                cross-module + WASM E2E
 api/openapi              HTTP contract
@@ -131,22 +131,30 @@ imports `modules`; bot plugins never import `internal/...`.
   skipped; internal errors are never echoed to chat (generic failure reply).
   Authorization = chat membership: bind receive channels to private chats; any
   member can confirm sessions owned by the channel owner.
-- Real receive bots (pure HTTP long-poll in the guest): `telegram` (getUpdates,
-  offset cursor, chat_id + human-only filter), `matrix` (/sync, initial sync
-  only captures next_batch, filters the bot's own events, non-text msgtypes and
-  other rooms), `mattermost` (channel posts `since` cursor, filters self/system
-  posts, lazily cached display names), `weixin_claw` (iLink getupdates, 35s
-  server hold, first batch only captures the cursor; stores the latest
-  per-message `context_token` in host state KV keyed by bot_token+user so the
-  pooled send instance can reply). Cursors live in the dedicated guest
-  instance; on restart telegram may replay recent updates but matrix/mattermost
-  intentionally skip backlog. Telegram Bot API allows only ONE getUpdates
-  consumer per bot token — create at most one telegram channel per token.
+- Real receive bots (pure HTTP poll/long-poll in the guest): `telegram`
+  (getUpdates, offset cursor, chat_id + human-only filter), `matrix` (/sync,
+  initial sync only captures next_batch, filters the bot's own events,
+  non-text msgtypes and other rooms), `mattermost` (channel posts `since`
+  cursor, filters self/system posts, lazily cached display names),
+  `weixin_claw` (iLink getupdates, 35s server hold, first batch only captures
+  the cursor; stores the latest per-message `context_token` in host state KV
+  keyed by bot_token+user so the pooled send instance can reply), `slack`
+  (conversations.history poll, needs bot_token + history scopes; auth.test
+  caches the bot user id; filters self/bot/subtyped/empty messages). Cursors
+  live in the dedicated guest instance; on restart telegram may replay recent
+  updates but matrix/mattermost/slack intentionally skip backlog. Telegram Bot
+  API allows only ONE getUpdates consumer per bot token — create at most one
+  telegram channel per token.
+- Dual-mode bots declare `receive_required` keys (slack: bot_token+channel).
+  StartReceive returns `ErrReceiveUnsupported` when the channel config lacks
+  them; the manager remembers the config version so webhook-only channels are
+  not retried every sweep.
 - Receive budgets: default poll 40s (covers iLink's 35s hold), receive call
   timeout 50s, guest HTTP ceiling 60s; send calls remain bounded by the 30s
   send CallTimeout.
-- Not yet implementable with the current ABI: `wecom_bot` (WebSocket framing
-  needs a host socket import), `openclaw` (send-only gateway). Test-only
+- `wecom_bot` ships as a send-only group-robot webhook bot (text/markdown/
+  image + JSON passthrough); its AIBot WebSocket inbound still needs a host
+  socket/WS import. `openclaw` remains send-only by design. Test-only
   reference implementation remains `internal/testkit/fixtures/longpoll`.
 
 ## Ingress（P1）
@@ -200,7 +208,7 @@ pool; namespaced per bot, lost on restart). Pointer/length is
 - P6 batch added slack/discord/dingtalk_bot/kook/qq_official/line/matrix/
   mattermost/satori and P7 added wechat_mp/wechat_app/dingtalk_work/feishu_app
   plus email via the smtp_request/smtp_response_* host imports; P8 added
-  weixin_claw (19 total; in-instance token cache with 300s early expiry; SMTP
+  weixin_claw + wecom_bot (20 total; in-instance token cache with 300s early expiry; SMTP
   guard = checkHost with an explicit "private" capability for internal relays).
   `wecom_bot` (WS) still deferred: needs a host socket/WS import.
 
