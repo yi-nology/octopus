@@ -159,7 +159,7 @@ bot 从第一天就是插件：主二进制不包含任何具体通道代码。
 | `email` | `smtp_host`, `smtp_port`?, `username`, `password`, `from`, `recipients`, `subject`? | public, private |
 | `weixin_claw` | `bot_token`, `to_user_id`, `base_url`? | public, loopback |
 | `wecom_bot` | `webhook_url`?, `msg_type`?, `bot_id`?, `bot_secret`?, `ws_url`? | public, loopback |
-| `lanxin` | `webhook_url`(含 hook_token, password), `secret`?(password, 加签), `msg_type`? | public |
+| `lanxin` | `webhook_url`(含 hook_token, password), `secret`?(加签), `app_token`?(关联应用), `msg_type`? | public |
 
 未迁移：`openclaw` 维持 v1 的本机网关出站语义；入向 `prometheus`/`zeus`/`agent` 由 P1 ingress 解析器承载。
 

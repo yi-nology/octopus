@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -23,9 +24,13 @@ import (
 //	{"sign":"..","timestamp":"..","msgType":"text","msgData":{"text":{"content":".."}}}
 //
 // 安全机制为「加签」时配置 secret：sign = base64(HMAC-SHA256(key=timestamp+"@"+secret,
-// message=空))，timestamp 秒级且与网关时间差不超过 1 小时。关键词/IP 白名单/关联应用
-// 由机器人在蓝信侧配置，无需本插件处理。
-// 消息类型支持 text 与完整 JSON 透传（document/linkCard/appCard/oaCard/appArticles）。
+// message=空))，timestamp 秒级且与网关时间差不超过 1 小时；安全机制为「关联应用」时
+// 配置 app_token（追加到 URL query，与 hook_token 并列）。关键词/IP 白名单由机器人在
+// 蓝信侧配置，无需本插件处理。
+// 消息类型支持 text 与完整 JSON 透传（document/linkCard/appCard/oacard/appArticles/
+// formatText/system/approveCard 等，凡顶层含 msgType 即透传）。
+// 返回协议：{errCode:0,errMsg:"ok",data:{msgId}}；errCode!=0 是业务拒绝（HTTP 200），
+// 转成 400+error 让投递链路按「上游业务拒绝、不重试」终结。
 // 官方限频：每机器人 20 条/分钟（平台侧按通道限流兜底）。
 type lanxin struct{}
 
@@ -38,9 +43,10 @@ func (lanxin) Manifest() bot.Manifest {
 		Config: []bot.ConfigField{
 			{Key: "webhook_url", Label: "Webhook URL", Type: "password", Required: true, Help: "群管理页创建 webhook 机器人下发的完整推送地址（含 hook_token）"},
 			{Key: "secret", Label: "签名密钥", Type: "password", Help: "安全机制选择「加签」时必填"},
+			{Key: "app_token", Label: "App Token", Type: "password", Help: "安全机制选择「关联应用」时必填（追加到 URL）"},
 			{Key: "msg_type", Label: "Message Type", Type: "select", Options: []string{"text"}, Default: "text"},
 		},
-		SecretFields: []string{"webhook_url", "secret"},
+		SecretFields: []string{"webhook_url", "secret", "app_token"},
 	}
 }
 
@@ -97,16 +103,55 @@ func (lanxin) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse, 
 		payload["sign"] = lanxinSign(ts, secret)
 	}
 	body, _ := json.Marshal(payload)
+	endpoint, err := lanxinEndpoint(webhook, req.Config)
+	if err != nil {
+		return bot.SendResponse{}, err
+	}
 	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
 		Method:  http.MethodPost,
-		URL:     webhook,
+		URL:     endpoint,
 		Headers: map[string]string{"Content-Type": "application/json; charset=utf-8"},
 		Body:    body,
 	})
 	if err != nil {
 		return bot.SendResponse{}, err
 	}
+	if resp.Status < 200 || resp.Status >= 300 {
+		// 网关级错误：状态码原样交给投递链路分类（429/5xx 可重试，4xx 终结）
+		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+	}
+	var biz struct {
+		ErrCode int    `json:"errCode"`
+		ErrMsg  string `json:"errMsg"`
+	}
+	_ = json.Unmarshal(resp.Body, &biz)
+	if biz.ErrCode != 0 {
+		// 业务拒绝（HTTP 200 + errCode!=0）：转 400 让投递链路按上游业务拒绝终结，
+		// 不消耗重试预算；真实 errCode/errMsg 在 error 与 attempt body 里可见。
+		return bot.SendResponse{StatusCode: 400, Body: string(resp.Body)},
+			fmt.Errorf("lanxin errCode=%d %s", biz.ErrCode, strings.TrimSpace(biz.ErrMsg))
+	}
 	return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+}
+
+// lanxinEndpoint 官方地址形如
+// https://apigw.../v1/bot/hook/messages/create?hook_token=xxx（可选 &app_token=xxx，
+// 安全机制为「关联应用」时必填）；webhook_url 由用户整段粘贴，app_token 按需追加。
+func lanxinEndpoint(webhook string, cfg map[string]any) (string, error) {
+	appToken, _ := cfg["app_token"].(string)
+	if strings.TrimSpace(appToken) == "" {
+		return webhook, nil
+	}
+	u, err := url.Parse(webhook)
+	if err != nil {
+		return "", fmt.Errorf("invalid webhook_url: %w", err)
+	}
+	q := u.Query()
+	if q.Get("app_token") == "" {
+		q.Set("app_token", appToken)
+	}
+	u.RawQuery = q.Encode()
+	return u.String(), nil
 }
 
 func init() { bot.Serve(lanxin{}) }

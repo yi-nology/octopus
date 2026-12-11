@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
@@ -46,9 +47,11 @@ func dingtalkSign(timestamp, secret string) string {
 	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
+var dingtalkAPIBase = "https://oapi.dingtalk.com"
+
 func (dingtalk) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse, error) {
 	token, _ := req.Config["access_token"].(string)
-	u := "https://oapi.dingtalk.com/robot/send?access_token=" + url.QueryEscape(token)
+	u := dingtalkAPIBase + "/robot/send?access_token=" + url.QueryEscape(token)
 	if secret, _ := req.Config["sign_secret"].(string); secret != "" {
 		timestamp := strconv.FormatInt(bot.Now().UnixMilli(), 10)
 		sign := dingtalkSign(timestamp, secret)
@@ -76,12 +79,18 @@ func (dingtalk) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse
 	if err != nil {
 		return bot.SendResponse{}, err
 	}
+	if resp.Status < 200 || resp.Status >= 300 {
+		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+	}
 	var biz struct {
-		ErrCode int `json:"errcode"`
+		ErrCode int    `json:"errcode"`
+		ErrMsg  string `json:"errmsg"`
 	}
 	_ = json.Unmarshal(resp.Body, &biz)
-	if resp.Status < 200 || resp.Status >= 300 || biz.ErrCode != 0 {
-		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+	if biz.ErrCode != 0 {
+		// 业务拒绝（HTTP 200 + errcode!=0）：转 400 终结，不消耗重试预算
+		return bot.SendResponse{StatusCode: 400, Body: string(resp.Body)},
+			fmt.Errorf("dingtalk errcode=%d %s", biz.ErrCode, strings.TrimSpace(biz.ErrMsg))
 	}
 	return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
 }

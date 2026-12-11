@@ -88,3 +88,40 @@ func TestLanxinManifest(t *testing.T) {
 	require.False(t, m.Capabilities.Receive)
 	require.Contains(t, m.SecretFields, "webhook_url")
 }
+
+func TestLanxinBizErrorIsTerminal(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"errCode":1001,"errMsg":"sign error"}`))
+	}))
+	defer srv.Close()
+
+	res, err := lanxin{}.Send(context.Background(), bot.SendRequest{
+		Config:  map[string]any{"webhook_url": srv.URL},
+		Message: bot.Message{Content: "hi"},
+	})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "sign error")
+	require.Equal(t, 400, res.StatusCode, "biz rejection must be terminal (non-retryable)")
+	require.Contains(t, res.Body, "1001")
+}
+
+func TestLanxinAppTokenQuery(t *testing.T) {
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"errCode":0,"errMsg":"ok","data":{"msgId":"m1"}}`))
+	}))
+	defer srv.Close()
+
+	res, err := lanxin{}.Send(context.Background(), bot.SendRequest{
+		Config: map[string]any{
+			"webhook_url": srv.URL + "/v1/bot/hook/messages/create?hook_token=abc-123",
+			"app_token":   "APP456",
+		},
+		Message: bot.Message{Content: "hi"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, 200, res.StatusCode)
+	require.Contains(t, query, "hook_token=abc-123")
+	require.Contains(t, query, "app_token=APP456")
+}

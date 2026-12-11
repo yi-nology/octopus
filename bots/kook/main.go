@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
@@ -38,6 +39,8 @@ func (kook) Validate(cfg map[string]any) error {
 	return nil
 }
 
+var kookAPIBase = "https://www.kookapp.cn"
+
 func (kook) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse, error) {
 	token, _ := req.Config["token"].(string)
 	targetType, _ := req.Config["target_type"].(string)
@@ -50,9 +53,9 @@ func (kook) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse, er
 	}
 	channelID, _ := req.Config["channel_id"].(string)
 
-	endpoint := "https://www.kookapp.cn/api/v3/message/create"
+	endpoint := kookAPIBase + "/api/v3/message/create"
 	if targetType == "person" || targetType == "private" {
-		endpoint = "https://www.kookapp.cn/api/v3/direct-message/create"
+		endpoint = kookAPIBase + "/api/v3/direct-message/create"
 	}
 	body, _ := json.Marshal(map[string]any{
 		"target_id": channelID, "content": req.Message.Content, "type": msgType,
@@ -68,12 +71,18 @@ func (kook) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse, er
 	if err != nil {
 		return bot.SendResponse{}, err
 	}
+	if resp.Status < 200 || resp.Status >= 300 {
+		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+	}
 	var biz struct {
-		Code int `json:"code"`
+		Code    int    `json:"code"`
+		Message string `json:"message"`
 	}
 	_ = json.Unmarshal(resp.Body, &biz)
-	if resp.Status < 200 || resp.Status >= 300 || biz.Code != 0 {
-		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+	if biz.Code != 0 {
+		// 业务拒绝（HTTP 200 + code!=0）：转 400 终结，不消耗重试预算
+		return bot.SendResponse{StatusCode: 400, Body: string(resp.Body)},
+			fmt.Errorf("kook code=%d %s", biz.Code, strings.TrimSpace(biz.Message))
 	}
 	return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
 }
