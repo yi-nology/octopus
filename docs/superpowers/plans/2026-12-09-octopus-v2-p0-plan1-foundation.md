@@ -55,7 +55,7 @@
 - [ ] **Step 1: Init module and dependencies**
 
 ```bash
-cd /Users/zhangyi/my_project/octopus-v2
+cd octopus-v2
 go mod init github.com/yi-nology/octopus-v2
 go get github.com/cloudwego/hertz@v0.10.6 github.com/oekit/hertz@v0.19.2
 go get github.com/oekit/core@v0.22.0 github.com/oekit/logx@v0.15.0

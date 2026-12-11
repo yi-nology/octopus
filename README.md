@@ -1,12 +1,26 @@
 # octopus-v2
 
-消息模板 + 发送编排平台的重构版本。P0 的公开契约是 **HTTP `/api/v1`** 与 **WASM bot 插件 manifest/ABI**；服务间调用走 Kitex RPC（后续批次）。
+[![ci](https://github.com/yi-nology/octopus-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/yi-nology/octopus-v2/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go)](go.mod)
+
+**octopus-v2 是 [octopus](https://github.com/yi-nology/octopus) 的继任重构版**：
+消息模板 + 发送编排平台。核心是 **WASM bot 插件架构**——20 种通道（Webhook / 邮件 /
+飞书 / 企业微信 / 钉钉 / Telegram / Slack / Discord / 微信 ClawBot / 企微 AIBot /
+OneBot（QQ）/ QQ 官方 / LINE / KOOK / Matrix / Mattermost / Satori 等）以 wazero 沙箱插件接入，
+新增通道类型零核心改动；告警接入（Prometheus / zeus 任务 / 智能体）+ 声明式路由编排、
+agent 通知闭环（IM 指令确认）、站内收件箱 / digest、集成方 API Key、Vue 3 管理台。
+
+> English: octopus-v2 is the successor of [octopus](https://github.com/yi-nology/octopus) —
+> a message template & delivery orchestration platform with sandboxed WASM bot plugins
+> (20 channels), alert ingress with declarative routing, agent notification loop closure,
+> inbox/digest, integrator API keys and a Vue 3 admin UI.
 
 ## 当前状态
 
 - **P0（已落地）**：config / SQLite+MySQL / HTTP 包络 / X-Auth-* 身份 / channel / template / delivery outbox / WASM bot runtime + SDK + `webhook` / `feishu_bot` / `telegram` / `onebot` 四个插件 / OpenAPI / E2E。
 - **P1（已落地）**：告警接入 + 路由规则 —— `ingests` 接入端点（prometheus / zeus / agent，免身份 token 入口 + 按 token 限速）、声明式路由规则（match / silence / enrich / dedup / actions / escalate，expr 表达式）、`alert_tickets` 工单（去重抑制计数、升级链快照、手动关单）、升级 worker。
-- **P2（已落地）**：agent 通知闭环 —— `agent_sessions` 会话状态机（running / waiting_permission / waiting_input / done / error，session_id 聚合）、待确认通知自动追加确认提示行、HTTP 确认（approve / deny / done）、agent 侧 ack 轮询回传、待确认提醒 worker。IM 指令确认依赖双向 bot（receive ABI），随入向 bot 批次落地。
+- **P2（已落地）**：agent 通知闭环 —— `agent_sessions` 会话状态机（running / waiting_permission / waiting_input / done / error，session_id 聚合）、待确认通知自动追加确认提示行、HTTP 确认（approve / deny / done）、agent 侧 ack 轮询回传、待确认提醒 worker。
 - **P3（已落地）**：站内收件箱 + 订阅偏好 + digest —— `inbox_items`（每条实际投递事件落箱，unread/source/priority 过滤、单条/全部已读、未读数）、`subscribers` 订阅偏好（偏好通道、来源过滤、免打扰窗口跨午夜、urgent 直通；规则动作 `subscribers: ["uid"]` 与直连通道合并去重）、digest 定时摘要（`digest_configs` + 内置 hourly worker 聚合未消化行 → 摘要出站 → 标记；发送失败不标记下轮重聚合）。
 - **P4（已落地）**：集成方 API Key —— `api_keys` 只存 sha256（`ok_` 前缀索引定位），明文仅创建响应返回一次；`X-API-Key`/`Bearer ok_…` 鉴权中间件（先剥伪造 X-Auth 头、常数时间比对、无效/停用同一 401、按 key 令牌桶 429+Retry-After、注入归属人身份、last_used_at 60s 节流回写）；`/api/v1/ext/send/quick` 与 `/api/v1/ext/agent/ack` 使用面。
 - **P5（已落地）**：Vue 3 管理台 —— Dashboard / 通道 / 接入端点 / 模板 / 发送 / 工单 / Agent 会话 / 收件箱 / 订阅 / API 密钥 / Digest / Bot 插件 12 页；通道表单按 bot manifest 动态渲染；产物 `go:embed` 进二进制（`web/dist`），SPA history 回退。
@@ -25,7 +39,7 @@ make run          # migrate + :8080；run 自动依赖 bots + build（含 fronte
 curl -s localhost:8080/api/v1/bots | jq
 ```
 
-本地 `etc/config-local.yaml` 配了 `auth.dev_user_id: "dev-user"`，不带 `X-Auth-*` 头时按该用户调试；生产必须由 zeus 网关注入 `X-Auth-User-Id`，未注入返回 401。
+本地 `etc/config-local.yaml` 配了 `auth.dev_user_id: "dev-user"`，不带 `X-Auth-*` 头时按该用户调试；生产必须由网关注入 `X-Auth-User-Id`，未注入返回 401。
 
 ## API
 

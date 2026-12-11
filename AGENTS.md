@@ -6,7 +6,7 @@ Greenfield rewrite of octopus: messaging templates + delivery orchestration.
 Go 1.27.4, Hertz, GORM (MySQL 8 / SQLite), oekit infrastructure, wazero WASM
 bot plugins.
 
-V1 (`/Users/zhangyi/my_project/octopus`) remains the feature reference. This
+The v1 repo (github.com/yi-nology/octopus) remains the feature reference. This
 repo intentionally has no data migration from v1.
 
 ## Commands
@@ -229,11 +229,11 @@ instance is destroyed). Pointer/length is `(ptr<<32)|len`.
 - Secrets never committed; production key via `OCTOPUS_ENCRYPTION_KEY`.
 ## Repo
 
-- Remote: github.com/yi-nology/octopus-v2 (PRIVATE; flip to public by owner decision).
+- Remote: github.com/yi-nology/octopus-v2（公开仓，MIT，octopus 的继任重构版；
+  README 顶部带 CI/MIT/Go 徽章）。
 - 2026-12-10: history was rewritten with git filter-repo to strip
   `plugins/bots/*.wasm` build artifacts (they had leaked into history via a
-  mangled .gitignore line); pre-rewrite bundle kept at
-  ~/my_project/octopus-v2-pre-cleanup-20261210.bundle (delete once confident).
-- gitleaks full-history scan: clean.
+  mangled .gitignore line).
+- gitleaks full-history scan: clean（开源前后各扫过一遍）。
 - New module migrations MUST be registered in migrations/all.go in the same
   commit as the module — "no such table" in tests means you forgot.
