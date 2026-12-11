@@ -1,6 +1,6 @@
 module github.com/yi-nology/octopus-v2
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/cloudwego/hertz v0.10.6
