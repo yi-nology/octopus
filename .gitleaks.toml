@@ -1,0 +1,8 @@
+title = "octopus gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "bots/lanxin/main_test.go only carries public documentation sample values (sign algorithm fixtures), not credentials"
+paths = ['''bots/lanxin/main_test\.go''']

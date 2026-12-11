@@ -46,7 +46,7 @@ func TestLanxinSignMatchesOfficialAlgorithm(t *testing.T) {
 	defer srv.Close()
 
 	_, err := lanxin{}.Send(context.Background(), bot.SendRequest{
-		Config:  map[string]any{"webhook_url": srv.URL, "secret": "BEF83B93944FE0094DEF512E711470AD"},
+		Config:  map[string]any{"webhook_url": srv.URL, "secret": "demo-secret"},
 		Message: bot.Message{Content: "signed"},
 	})
 	require.NoError(t, err)
@@ -55,7 +55,7 @@ func TestLanxinSignMatchesOfficialAlgorithm(t *testing.T) {
 	require.InDelta(t, time.Now().Unix(), ts, 120)
 
 	// 官方算法：key = timestamp+"@"+secret，消息体为空
-	mac := hmac.New(sha256.New, []byte(strconv.FormatInt(ts, 10)+"@BEF83B93944FE0094DEF512E711470AD"))
+	mac := hmac.New(sha256.New, []byte(strconv.FormatInt(ts, 10)+"@demo-secret"))
 	require.Equal(t, base64.StdEncoding.EncodeToString(mac.Sum(nil)), body["sign"])
 }
 
