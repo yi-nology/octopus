@@ -216,7 +216,7 @@ instance is destroyed). Pointer/length is `(ptr<<32)|len`.
 - P6 batch added slack/discord/dingtalk_bot/kook/qq_official/line/matrix/
   mattermost/satori and P7 added wechat_mp/wechat_app/dingtalk_work/feishu_app
   plus email via the smtp_request/smtp_response_* host imports; P8 added
-  weixin_claw + wecom_bot (20 total; in-instance token cache with 300s early expiry; SMTP
+  weixin_claw + wecom_bot + lanxin (21 total; in-instance token cache with 300s early expiry; SMTP
   guard = checkHost with an explicit "private" capability for internal relays).
   P8 also added host WebSocket imports for the wecom AIBot connection.
 

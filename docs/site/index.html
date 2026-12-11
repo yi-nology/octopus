@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>octopus — 消息模板 + 发送编排平台</title>
-<meta name="description" content="20 种通道以 WASM 沙箱插件接入的消息发送编排平台：告警接入、声明式路由、agent 通知闭环、收件箱/digest、集成方 API Key。">
+<meta name="description" content="21 种通道以 WASM 沙箱插件接入的消息发送编排平台：告警接入、声明式路由、agent 通知闭环、收件箱/digest、集成方 API Key。">
 <style>
 :root{
   --bg:#0b1020; --bg2:#111a33; --card:#151f3d; --line:#23325f;
@@ -67,7 +67,7 @@ footer{border-top:1px solid var(--line);padding:28px 0;color:var(--mut);font-siz
 
 <section class="hero"><div class="wrap">
   <h1>🐙 octo<span>pus</span></h1>
-  <p>消息模板 + 发送编排平台：20 种通道以 <b style="color:var(--acc2)">WASM 沙箱插件</b>接入，
+  <p>消息模板 + 发送编排平台：21 种通道以 <b style="color:var(--acc2)">WASM 沙箱插件</b>接入，
   新增通道类型零核心改动。告警接入 · 声明式路由 · agent 通知闭环 · 收件箱/digest · API Key。</p>
   <div class="badges">
     <img alt="ci" src="https://github.com/yi-nology/octopus/actions/workflows/ci.yml/badge.svg">
@@ -104,12 +104,12 @@ footer{border-top:1px solid var(--line);padding:28px 0;color:var(--mut);font-siz
 </div></section>
 
 <section class="sec" id="channels"><div class="wrap">
-  <h2>通道矩阵（20）</h2><p class="sub">🛰 = 双向（可收消息/IM 指令确认）· 其余为出站</p>
+  <h2>通道矩阵（21）</h2><p class="sub">🛰 = 双向（可收消息/IM 指令确认）· 其余为出站</p>
   <table>
     <tr><th>分类</th><th>通道</th></tr>
     <tr><td>通用</td><td>Webhook <b>🛰</b> · Email(SMTP) · Webhook(JSON 透传)</td></tr>
     <tr><td>IM 国际</td><td>Telegram <b>🛰</b> · Slack <b>🛰</b> · Discord · Matrix <b>🛰</b> · Mattermost <b>🛰</b></td></tr>
-    <tr><td>国内</td><td>钉钉机器人 · 钉钉应用 · 飞书机器人 · 飞书应用 · 企业微信应用 · 企微群机器人 · 企微 AIBot <b>🛰</b>（WebSocket）</td></tr>
+    <tr><td>国内</td><td>蓝信机器人 · 钉钉机器人 · 钉钉应用 · 飞书机器人 · 飞书应用 · 企业微信应用 · 企微群机器人 · 企微 AIBot <b>🛰</b>（WebSocket）</td></tr>
     <tr><td>微信个人号</td><td>微信 ClawBot <b>🛰</b>（iLink）</td></tr>
     <tr><td>游戏/社区</td><td>KOOK · QQ 官方 · OneBot(QQ) · Satori</td></tr>
     <tr><td>其他</td><td>LINE · Satori</td></tr>
