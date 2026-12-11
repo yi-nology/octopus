@@ -7,15 +7,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
-	"github.com/yi-nology/octopus-v2/internal/modules/inbox/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/inbox/port"
-	ingressdomain "github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
-	ingressport "github.com/yi-nology/octopus-v2/internal/modules/ingress/port"
-	templateport "github.com/yi-nology/octopus-v2/internal/modules/template/port"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	"github.com/yi-nology/octopus/internal/kernel/pagination"
+	"github.com/yi-nology/octopus/internal/modules/inbox/domain"
+	"github.com/yi-nology/octopus/internal/modules/inbox/port"
+	ingressdomain "github.com/yi-nology/octopus/internal/modules/ingress/domain"
+	ingressport "github.com/yi-nology/octopus/internal/modules/ingress/port"
+	templateport "github.com/yi-nology/octopus/internal/modules/template/port"
 )
 
 // DefaultDigestTemplate 默认摘要模板（绑定模板为空时使用）。

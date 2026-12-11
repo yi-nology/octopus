@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	bot "github.com/yi-nology/octopus-v2/sdk/go/botplugin"
+	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
 var slackAPIBase = "https://slack.com/api"

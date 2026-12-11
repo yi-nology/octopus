@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	channelapp "github.com/yi-nology/octopus-v2/internal/modules/channel/app"
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/port"
-	templateapp "github.com/yi-nology/octopus-v2/internal/modules/template/app"
+	channelapp "github.com/yi-nology/octopus/internal/modules/channel/app"
+	"github.com/yi-nology/octopus/internal/modules/ingress/port"
+	templateapp "github.com/yi-nology/octopus/internal/modules/template/app"
 )
 
 // Checker 保存期归属校验：目标通道与模板必须属于 ingest 归属人。

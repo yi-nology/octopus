@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	ingressapp "github.com/yi-nology/octopus-v2/internal/modules/ingress/app"
+	ingressapp "github.com/yi-nology/octopus/internal/modules/ingress/app"
 )
 
 // EscalateWorker 工单升级巡检：30s 节奏（升级语义分钟级，2s tick 逐轮扫表是纯负担）。

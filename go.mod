@@ -1,4 +1,4 @@
-module github.com/yi-nology/octopus-v2
+module github.com/yi-nology/octopus
 
 go 1.27.5
 

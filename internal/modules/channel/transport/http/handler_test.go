@@ -9,16 +9,16 @@ import (
 	"github.com/cloudwego/hertz/pkg/common/ut"
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/catalog"
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/adapter/mysql"
-	channelapp "github.com/yi-nology/octopus-v2/internal/modules/channel/app"
-	"github.com/yi-nology/octopus-v2/internal/platform/auth"
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
-	"github.com/yi-nology/octopus-v2/internal/platform/database"
-	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
-	"github.com/yi-nology/octopus-v2/internal/testkit"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	"github.com/yi-nology/octopus/internal/modules/channel/adapter/catalog"
+	"github.com/yi-nology/octopus/internal/modules/channel/adapter/mysql"
+	channelapp "github.com/yi-nology/octopus/internal/modules/channel/app"
+	"github.com/yi-nology/octopus/internal/platform/auth"
+	"github.com/yi-nology/octopus/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/database"
+	"github.com/yi-nology/octopus/internal/platform/httpserver"
+	"github.com/yi-nology/octopus/internal/testkit"
 )
 
 type testCipher struct{}

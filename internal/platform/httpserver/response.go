@@ -5,7 +5,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
 )
 
 type envelope struct {

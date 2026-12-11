@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	bot "github.com/yi-nology/octopus-v2/sdk/go/botplugin"
+	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
 // tokenCache 实例内 access_token 缓存（提前 300s 失效）。

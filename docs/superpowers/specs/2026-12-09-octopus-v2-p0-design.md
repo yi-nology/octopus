@@ -3,8 +3,8 @@
 - Status: Draft for review
 - Date: 2026-12-09
 - Owner: MurphyYi
-- Target repo: `github.com/yi-nology/octopus-v2`
-- Module: `github.com/yi-nology/octopus-v2`
+- Target repo: `github.com/yi-nology/octopus`
+- Module: `github.com/yi-nology/octopus`
 - Scope: P0（Foundation + Messaging Core）
 - v1: `yi-nology/octopus` 保持运行，仅作为行为参考和回退；不共享代码、不迁移数据
 

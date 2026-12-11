@@ -6,12 +6,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
-	"github.com/yi-nology/octopus-v2/internal/modules/apikey/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/apikey/port"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	"github.com/yi-nology/octopus/internal/kernel/pagination"
+	"github.com/yi-nology/octopus/internal/modules/apikey/domain"
+	"github.com/yi-nology/octopus/internal/modules/apikey/port"
 )
 
 // touchThrottle last_used_at 回写节流窗口。

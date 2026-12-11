@@ -3,9 +3,9 @@ package wasm
 import (
 	"context"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/port"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
-	botwasm "github.com/yi-nology/octopus-v2/pkg/botplugin/wasm"
+	"github.com/yi-nology/octopus/internal/modules/delivery/port"
+	"github.com/yi-nology/octopus/pkg/botplugin"
+	botwasm "github.com/yi-nology/octopus/pkg/botplugin/wasm"
 )
 
 type Notifier struct {

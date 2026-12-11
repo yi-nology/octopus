@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
-	bot "github.com/yi-nology/octopus-v2/sdk/go/botplugin"
+	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
 type discord struct{}

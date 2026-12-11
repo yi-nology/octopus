@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	bot "github.com/yi-nology/octopus-v2/sdk/go/botplugin"
+	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
 func TestSlackSendWebhookMode(t *testing.T) {

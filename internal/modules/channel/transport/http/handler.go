@@ -7,12 +7,12 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
-	channelapp "github.com/yi-nology/octopus-v2/internal/modules/channel/app"
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/port"
-	"github.com/yi-nology/octopus-v2/internal/platform/auth"
-	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
+	"github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/kernel/pagination"
+	channelapp "github.com/yi-nology/octopus/internal/modules/channel/app"
+	"github.com/yi-nology/octopus/internal/modules/channel/port"
+	"github.com/yi-nology/octopus/internal/platform/auth"
+	"github.com/yi-nology/octopus/internal/platform/httpserver"
 )
 
 type Handler struct {

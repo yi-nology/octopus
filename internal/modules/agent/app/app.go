@@ -6,13 +6,13 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
-	"github.com/yi-nology/octopus-v2/internal/modules/agent/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/agent/port"
-	ingressdomain "github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
-	ingressport "github.com/yi-nology/octopus-v2/internal/modules/ingress/port"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	"github.com/yi-nology/octopus/internal/kernel/pagination"
+	"github.com/yi-nology/octopus/internal/modules/agent/domain"
+	"github.com/yi-nology/octopus/internal/modules/agent/port"
+	ingressdomain "github.com/yi-nology/octopus/internal/modules/ingress/domain"
+	ingressport "github.com/yi-nology/octopus/internal/modules/ingress/port"
 )
 
 // App agent 会话应用服务：ingress hook（通知预处理）、HTTP 确认、提醒巡检。

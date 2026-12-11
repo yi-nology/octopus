@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	agentapp "github.com/yi-nology/octopus-v2/internal/modules/agent/app"
+	agentapp "github.com/yi-nology/octopus/internal/modules/agent/app"
 )
 
 // ReminderWorker 待确认会话提醒巡检：30s 节奏。

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/domain"
+	"github.com/yi-nology/octopus/internal/modules/delivery/domain"
 )
 
 type Message struct {

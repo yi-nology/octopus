@@ -12,7 +12,7 @@ import (
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 // ErrReceiveUnsupported 表示该通道配置不满足 manifest receive_required

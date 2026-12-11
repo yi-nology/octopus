@@ -7,10 +7,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	"github.com/yi-nology/octopus-v2/internal/modules/template/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/template/port"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	"github.com/yi-nology/octopus/internal/modules/template/domain"
+	"github.com/yi-nology/octopus/internal/modules/template/port"
 )
 
 type fakeRepo struct{ tpl *domain.Template }

@@ -8,9 +8,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/receive/port"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin/wasm"
+	"github.com/yi-nology/octopus/internal/modules/receive/port"
+	"github.com/yi-nology/octopus/pkg/botplugin"
+	"github.com/yi-nology/octopus/pkg/botplugin/wasm"
 )
 
 type fakeHost struct {

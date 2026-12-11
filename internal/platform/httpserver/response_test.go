@@ -7,7 +7,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/stretchr/testify/require"
 
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
 )
 
 func TestFailMapsDomainError(t *testing.T) {

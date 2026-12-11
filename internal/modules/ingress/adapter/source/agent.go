@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
+	"github.com/yi-nology/octopus/internal/modules/ingress/domain"
 )
 
 // Agent 解析智能体平台通知推送（zcode/codex/cc/kimi/opencode/mimo）。

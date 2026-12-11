@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/transaction"
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/kernel/transaction"
+	"github.com/yi-nology/octopus/internal/platform/config"
 )
 
 func TestOpenSQLiteAndTx(t *testing.T) {

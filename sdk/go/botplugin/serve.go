@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	core "github.com/yi-nology/octopus-v2/pkg/botplugin"
+	core "github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 type Bot interface {

@@ -6,7 +6,7 @@ import (
 	"net"
 	"net/url"
 
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 type networkCaps struct {

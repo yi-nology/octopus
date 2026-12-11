@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 // newPollServer 模拟长轮询上游：有消息立即返回，否则等待 wait 毫秒后返回空。

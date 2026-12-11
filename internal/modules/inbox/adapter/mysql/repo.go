@@ -7,9 +7,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/transaction"
-	"github.com/yi-nology/octopus-v2/internal/modules/inbox/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/inbox/port"
+	"github.com/yi-nology/octopus/internal/kernel/transaction"
+	"github.com/yi-nology/octopus/internal/modules/inbox/domain"
+	"github.com/yi-nology/octopus/internal/modules/inbox/port"
 )
 
 var _ port.ItemRepository = (*ItemRepository)(nil)

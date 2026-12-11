@@ -8,10 +8,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/port"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	"github.com/yi-nology/octopus/internal/modules/ingress/domain"
+	"github.com/yi-nology/octopus/internal/modules/ingress/port"
 )
 
 // ------- fakes -------

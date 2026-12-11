@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/testkit"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/internal/testkit"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 // state KV 必须跨实例可见：receive 独占实例写入的回复凭证，发送池实例要能读到。

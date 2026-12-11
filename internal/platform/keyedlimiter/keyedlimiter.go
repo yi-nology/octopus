@@ -1,4 +1,4 @@
-// Package keyedlimiter 按键令牌桶注册表：octopus-v2 侧薄适配，
+// Package keyedlimiter 按键令牌桶注册表：octopus 侧薄适配，
 // 桶实现 / 容量护栏 / 空闲回收 / 速率热更 / Retry-After 全部由
 // github.com/oekit/concurrency/ratelimit 的 KeyedLimiterOf 承载。
 package keyedlimiter

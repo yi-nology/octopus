@@ -3,8 +3,8 @@ package port
 import (
 	"context"
 
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin/wasm"
+	"github.com/yi-nology/octopus/pkg/botplugin"
+	"github.com/yi-nology/octopus/pkg/botplugin/wasm"
 )
 
 // Channel 是 receive manager 关心的通道快照（config 已合并解密后的 secret 字段）。

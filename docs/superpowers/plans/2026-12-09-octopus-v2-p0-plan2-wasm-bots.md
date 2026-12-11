@@ -119,7 +119,7 @@ import (
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 type Options struct {
@@ -216,7 +216,7 @@ import (
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 type plugin struct {
@@ -465,7 +465,7 @@ import (
 	"net"
 	"net/url"
 
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 type networkCaps struct {
@@ -704,7 +704,7 @@ import (
 	"context"
 	"encoding/json"
 
-	core "github.com/yi-nology/octopus-v2/pkg/botplugin"
+	core "github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 type Bot interface {
@@ -764,7 +764,7 @@ import (
 	"sync"
 	"unsafe"
 
-	core "github.com/yi-nology/octopus-v2/pkg/botplugin"
+	core "github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 var allocs sync.Map // uint32 -> []byte
@@ -998,7 +998,7 @@ import (
 	"net/http"
 	"time"
 
-	bot "github.com/yi-nology/octopus-v2/sdk/go/botplugin"
+	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
 type echo struct{}
@@ -1068,7 +1068,7 @@ func repoRoot(t *testing.T) string {
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
 }
 ```
-- `internal/testkit` can be imported by `pkg/botplugin/wasm` tests? `pkg` importing `internal` is allowed within the same module (internal visibility is based on parent `github.com/yi-nology/octopus-v2`; `pkg/...` is under it). Yes, any package in the module can import `internal/testkit`. But `pkg` is intended library; test-only import of internal/testkit is okay? Test package `wasm` (not `wasm_test`) imports internal/testkit; allowed. To keep `pkg` clean, use `pkg/botplugin/wasm/wasmtest` helper (not `internal`). But building requires repo root; can compute. Use `internal/testkit` is fine for tests; the spec's `pkg` library boundary is about production imports. Keep.
+- `internal/testkit` can be imported by `pkg/botplugin/wasm` tests? `pkg` importing `internal` is allowed within the same module (internal visibility is based on parent `github.com/yi-nology/octopus`; `pkg/...` is under it). Yes, any package in the module can import `internal/testkit`. But `pkg` is intended library; test-only import of internal/testkit is okay? Test package `wasm` (not `wasm_test`) imports internal/testkit; allowed. To keep `pkg` clean, use `pkg/botplugin/wasm/wasmtest` helper (not `internal`). But building requires repo root; can compute. Use `internal/testkit` is fine for tests; the spec's `pkg` library boundary is about production imports. Keep.
 
 - [ ] **Step 3: Host tests**
 
@@ -1149,7 +1149,7 @@ import (
 	"fmt"
 	"net/http"
 
-	bot "github.com/yi-nology/octopus-v2/sdk/go/botplugin"
+	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
 type webhook struct{}
@@ -1304,9 +1304,9 @@ package wasm
 import (
 	"context"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/port"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
-	botwasm "github.com/yi-nology/octopus-v2/pkg/botplugin/wasm"
+	"github.com/yi-nology/octopus/internal/modules/channel/port"
+	"github.com/yi-nology/octopus/pkg/botplugin"
+	botwasm "github.com/yi-nology/octopus/pkg/botplugin/wasm"
 )
 
 type Catalog struct{ host *botwasm.Host }
@@ -1329,9 +1329,9 @@ package wasm
 import (
 	"context"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/port"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
-	botwasm "github.com/yi-nology/octopus-v2/pkg/botplugin/wasm"
+	"github.com/yi-nology/octopus/internal/modules/delivery/port"
+	"github.com/yi-nology/octopus/pkg/botplugin"
+	botwasm "github.com/yi-nology/octopus/pkg/botplugin/wasm"
 )
 
 type Notifier struct{ host *botwasm.Host }

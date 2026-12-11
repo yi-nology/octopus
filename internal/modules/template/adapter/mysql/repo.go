@@ -8,9 +8,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/transaction"
-	"github.com/yi-nology/octopus-v2/internal/modules/template/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/template/port"
+	"github.com/yi-nology/octopus/internal/kernel/transaction"
+	"github.com/yi-nology/octopus/internal/modules/template/domain"
+	"github.com/yi-nology/octopus/internal/modules/template/port"
 )
 
 type Repository struct {

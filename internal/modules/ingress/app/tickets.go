@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/port"
+	"github.com/yi-nology/octopus/internal/kernel/pagination"
+	"github.com/yi-nology/octopus/internal/modules/ingress/domain"
+	"github.com/yi-nology/octopus/internal/modules/ingress/port"
 )
 
 type TicketDTO struct {

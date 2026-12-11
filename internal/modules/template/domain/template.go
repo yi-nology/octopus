@@ -3,7 +3,7 @@ package domain
 import (
 	"time"
 
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
 )
 
 var (

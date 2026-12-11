@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 type Static struct{ items []botplugin.Manifest }

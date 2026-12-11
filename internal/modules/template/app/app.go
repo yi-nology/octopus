@@ -6,12 +6,12 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
-	"github.com/yi-nology/octopus-v2/internal/modules/template/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/template/port"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	"github.com/yi-nology/octopus/internal/kernel/pagination"
+	"github.com/yi-nology/octopus/internal/modules/template/domain"
+	"github.com/yi-nology/octopus/internal/modules/template/port"
 )
 
 type CreateTemplateCommand struct {

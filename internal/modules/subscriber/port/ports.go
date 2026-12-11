@@ -3,7 +3,7 @@ package port
 import (
 	"context"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/subscriber/domain"
+	"github.com/yi-nology/octopus/internal/modules/subscriber/domain"
 )
 
 type PreferenceRepository interface {

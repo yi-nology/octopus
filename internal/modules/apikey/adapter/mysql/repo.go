@@ -7,8 +7,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/apikey/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/apikey/port"
+	"github.com/yi-nology/octopus/internal/modules/apikey/domain"
+	"github.com/yi-nology/octopus/internal/modules/apikey/port"
 )
 
 var _ port.Repository = (*Repository)(nil)

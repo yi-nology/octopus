@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/modules/ingress/domain"
 )
 
 // IngestResult 一次推入的处理结果。

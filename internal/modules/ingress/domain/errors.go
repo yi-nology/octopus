@@ -1,6 +1,6 @@
 package domain
 
-import kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
+import kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
 
 var (
 	ErrNotFound       = kerrors.New(kerrors.CodeNotFound, "ingest not found")

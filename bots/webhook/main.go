@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"net/http"
 
-	bot "github.com/yi-nology/octopus-v2/sdk/go/botplugin"
+	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
 type webhook struct{}
@@ -17,12 +17,13 @@ type webhook struct{}
 func (webhook) Manifest() bot.Manifest {
 	return bot.Manifest{
 		APIVersion: bot.APIV1, ABIVersion: 1, Name: "webhook",
-		DisplayName: "Webhook", Version: "1.0.0", Description: "Generic JSON webhook",
-		Capabilities: bot.Capabilities{Send: true, Network: []string{"public"}},
+		DisplayName: "Webhook", Version: "1.1.0", Description: "Generic JSON webhook",
+		Capabilities: bot.Capabilities{Send: true, Network: []string{"public", "loopback"}},
 		Config: []bot.ConfigField{
 			{Key: "url", Label: "URL", Type: "string", Required: true},
 			{Key: "headers", Label: "Headers", Type: "json"},
 			{Key: "secret", Label: "Secret", Type: "password"},
+			{Key: "allow_loopback", Label: "Allow Loopback", Type: "boolean", Help: "本机/内网自测用；生产保持关闭"},
 		},
 		SecretFields: []string{"secret"},
 	}
@@ -56,6 +57,7 @@ func (webhook) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse,
 	}
 	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
 		Method: http.MethodPost, URL: url, Headers: headers, Body: body,
+		AllowLoopback: boolConfig(req.Config, "allow_loopback"),
 	})
 	if err != nil {
 		return bot.SendResponse{}, err
@@ -66,3 +68,8 @@ func (webhook) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse,
 func init() { bot.Serve(webhook{}) }
 
 func main() {}
+
+func boolConfig(cfg map[string]any, key string) bool {
+	v, _ := cfg[key].(bool)
+	return v
+}

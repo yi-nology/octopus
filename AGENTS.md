@@ -1,4 +1,4 @@
-# AGENTS.md (octopus-v2)
+# AGENTS.md (octopus)
 
 ## Project
 
@@ -229,7 +229,7 @@ instance is destroyed). Pointer/length is `(ptr<<32)|len`.
 - Secrets never committed; production key via `OCTOPUS_ENCRYPTION_KEY`.
 ## Repo
 
-- Remote: github.com/yi-nology/octopus-v2（公开仓，MIT，octopus 的继任重构版；
+- Remote: github.com/yi-nology/octopus（公开仓，MIT，octopus 的继任重构版；
   README 顶部带 CI/MIT/Go 徽章）。
 - 2026-12-10: history was rewritten with git filter-repo to strip
   `plugins/bots/*.wasm` build artifacts (they had leaked into history via a

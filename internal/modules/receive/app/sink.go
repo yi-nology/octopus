@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	"github.com/yi-nology/octopus-v2/internal/modules/receive/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/receive/port"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	"github.com/yi-nology/octopus/internal/modules/receive/domain"
+	"github.com/yi-nology/octopus/internal/modules/receive/port"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 // ErrSessionNotFound 由适配层把 agent 的 not-found 归一化后返回（不向上透传内部错误）。

@@ -9,11 +9,11 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	hertzserver "github.com/cloudwego/hertz/pkg/app/server"
 
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	apikeymiddleware "github.com/yi-nology/octopus-v2/internal/modules/apikey/transport/middleware"
-	deliveryapp "github.com/yi-nology/octopus-v2/internal/modules/delivery/app"
-	"github.com/yi-nology/octopus-v2/internal/platform/auth"
-	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	apikeymiddleware "github.com/yi-nology/octopus/internal/modules/apikey/transport/middleware"
+	deliveryapp "github.com/yi-nology/octopus/internal/modules/delivery/app"
+	"github.com/yi-nology/octopus/internal/platform/auth"
+	"github.com/yi-nology/octopus/internal/platform/httpserver"
 )
 
 type QuickSender interface {

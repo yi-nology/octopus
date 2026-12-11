@@ -3,8 +3,8 @@ package delivery
 import (
 	"context"
 
-	deliveryapp "github.com/yi-nology/octopus-v2/internal/modules/delivery/app"
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/port"
+	deliveryapp "github.com/yi-nology/octopus/internal/modules/delivery/app"
+	"github.com/yi-nology/octopus/internal/modules/ingress/port"
 )
 
 // Deliverer 把 delivery.QuickEnqueue 适配成 ingress 的出站端口。

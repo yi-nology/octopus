@@ -7,16 +7,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	channelport "github.com/yi-nology/octopus-v2/internal/modules/channel/port"
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/adapter/mysql"
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/adapter/notifier"
-	deliveryapp "github.com/yi-nology/octopus-v2/internal/modules/delivery/app"
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/domain"
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
-	"github.com/yi-nology/octopus-v2/internal/platform/database"
-	"github.com/yi-nology/octopus-v2/internal/testkit"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	channelport "github.com/yi-nology/octopus/internal/modules/channel/port"
+	"github.com/yi-nology/octopus/internal/modules/delivery/adapter/mysql"
+	"github.com/yi-nology/octopus/internal/modules/delivery/adapter/notifier"
+	deliveryapp "github.com/yi-nology/octopus/internal/modules/delivery/app"
+	"github.com/yi-nology/octopus/internal/modules/delivery/domain"
+	"github.com/yi-nology/octopus/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/database"
+	"github.com/yi-nology/octopus/internal/testkit"
 )
 
 type fakeChannels struct{}

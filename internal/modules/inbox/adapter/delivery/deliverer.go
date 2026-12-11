@@ -3,8 +3,8 @@ package delivery
 import (
 	"context"
 
-	deliveryapp "github.com/yi-nology/octopus-v2/internal/modules/delivery/app"
-	"github.com/yi-nology/octopus-v2/internal/modules/inbox/port"
+	deliveryapp "github.com/yi-nology/octopus/internal/modules/delivery/app"
+	"github.com/yi-nology/octopus/internal/modules/inbox/port"
 )
 
 // Deliverer 复用 delivery.QuickEnqueue 作为 digest 出站。

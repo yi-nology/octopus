@@ -5,7 +5,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/transaction"
+	"github.com/yi-nology/octopus/internal/kernel/transaction"
 )
 
 type TxManager struct {

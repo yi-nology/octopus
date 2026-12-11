@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/port"
+	"github.com/yi-nology/octopus/internal/modules/delivery/port"
 )
 
 type Noop struct {

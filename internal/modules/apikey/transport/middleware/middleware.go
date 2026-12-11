@@ -8,12 +8,12 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	apikeyapp "github.com/yi-nology/octopus-v2/internal/modules/apikey/app"
-	"github.com/yi-nology/octopus-v2/internal/modules/apikey/domain"
-	"github.com/yi-nology/octopus-v2/internal/platform/auth"
-	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
-	"github.com/yi-nology/octopus-v2/internal/platform/keyedlimiter"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	apikeyapp "github.com/yi-nology/octopus/internal/modules/apikey/app"
+	"github.com/yi-nology/octopus/internal/modules/apikey/domain"
+	"github.com/yi-nology/octopus/internal/platform/auth"
+	"github.com/yi-nology/octopus/internal/platform/httpserver"
+	"github.com/yi-nology/octopus/internal/platform/keyedlimiter"
 )
 
 type APIKeyAuth struct {

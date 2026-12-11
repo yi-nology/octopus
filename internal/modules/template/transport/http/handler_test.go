@@ -9,15 +9,15 @@ import (
 	"github.com/cloudwego/hertz/pkg/common/ut"
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	"github.com/yi-nology/octopus-v2/internal/modules/template/adapter/mysql"
-	templateapp "github.com/yi-nology/octopus-v2/internal/modules/template/app"
-	"github.com/yi-nology/octopus-v2/internal/platform/auth"
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
-	"github.com/yi-nology/octopus-v2/internal/platform/database"
-	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
-	"github.com/yi-nology/octopus-v2/internal/testkit"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	"github.com/yi-nology/octopus/internal/modules/template/adapter/mysql"
+	templateapp "github.com/yi-nology/octopus/internal/modules/template/app"
+	"github.com/yi-nology/octopus/internal/platform/auth"
+	"github.com/yi-nology/octopus/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/database"
+	"github.com/yi-nology/octopus/internal/platform/httpserver"
+	"github.com/yi-nology/octopus/internal/testkit"
 )
 
 func newTestHandler(t *testing.T) *server.Hertz {

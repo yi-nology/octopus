@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/agent/domain"
+	"github.com/yi-nology/octopus/internal/modules/agent/domain"
 )
 
 type SessionFilter struct {

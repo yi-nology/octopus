@@ -4,9 +4,9 @@ import (
 	"flag"
 	"log"
 
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
-	"github.com/yi-nology/octopus-v2/internal/platform/database"
-	"github.com/yi-nology/octopus-v2/migrations"
+	"github.com/yi-nology/octopus/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/database"
+	"github.com/yi-nology/octopus/migrations"
 )
 
 func main() {

@@ -4,15 +4,15 @@ import (
 	"context"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
+	"github.com/yi-nology/octopus/internal/kernel/pagination"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	channelport "github.com/yi-nology/octopus-v2/internal/modules/channel/port"
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/port"
-	templateport "github.com/yi-nology/octopus-v2/internal/modules/template/port"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	channelport "github.com/yi-nology/octopus/internal/modules/channel/port"
+	"github.com/yi-nology/octopus/internal/modules/delivery/domain"
+	"github.com/yi-nology/octopus/internal/modules/delivery/port"
+	templateport "github.com/yi-nology/octopus/internal/modules/template/port"
 )
 
 type EnqueueCommand struct {

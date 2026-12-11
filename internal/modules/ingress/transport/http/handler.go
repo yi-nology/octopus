@@ -8,13 +8,13 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
-	ingressapp "github.com/yi-nology/octopus-v2/internal/modules/ingress/app"
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
-	"github.com/yi-nology/octopus-v2/internal/platform/auth"
-	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
-	"github.com/yi-nology/octopus-v2/internal/platform/keyedlimiter"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/kernel/pagination"
+	ingressapp "github.com/yi-nology/octopus/internal/modules/ingress/app"
+	"github.com/yi-nology/octopus/internal/modules/ingress/domain"
+	"github.com/yi-nology/octopus/internal/platform/auth"
+	"github.com/yi-nology/octopus/internal/platform/httpserver"
+	"github.com/yi-nology/octopus/internal/platform/keyedlimiter"
 )
 
 // AgentAckLookup agent 会话确认结果的扁平查询（agent app 实现）。

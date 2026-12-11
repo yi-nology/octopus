@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/domain"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/internal/modules/channel/domain"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 type ListFilter struct {

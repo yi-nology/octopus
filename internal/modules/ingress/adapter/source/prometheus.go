@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
+	"github.com/yi-nology/octopus/internal/modules/ingress/domain"
 )
 
 // Prometheus 兼容 alertmanager v4 与 grafana flavored webhook。

@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	inboxapp "github.com/yi-nology/octopus-v2/internal/modules/inbox/app"
+	inboxapp "github.com/yi-nology/octopus/internal/modules/inbox/app"
 )
 
 // DigestWorker digest 巡检：hourly tick（digest 语义小时级窗口）。

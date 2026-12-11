@@ -7,10 +7,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/domain"
-	"github.com/yi-nology/octopus-v2/internal/platform/database"
-	"github.com/yi-nology/octopus-v2/internal/testkit"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/modules/delivery/domain"
+	"github.com/yi-nology/octopus/internal/platform/database"
+	"github.com/yi-nology/octopus/internal/testkit"
 )
 
 func newRepo(t *testing.T) *Repository {

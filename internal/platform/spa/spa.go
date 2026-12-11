@@ -9,7 +9,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 
-	web "github.com/yi-nology/octopus-v2/web"
+	web "github.com/yi-nology/octopus/web"
 )
 
 var (

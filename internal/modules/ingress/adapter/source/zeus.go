@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
+	"github.com/yi-nology/octopus/internal/modules/ingress/domain"
 )
 
 // Zeus 解析 zeus task 平台的任务告警推送（notify.octopus_url）。

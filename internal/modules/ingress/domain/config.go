@@ -7,7 +7,7 @@ import (
 
 	"github.com/expr-lang/expr"
 
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
 )
 
 // ValidateConfig 保存期校验：expr 可编译、until RFC3339、结构完整性。

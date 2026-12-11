@@ -16,8 +16,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/testkit"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/internal/testkit"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 // pollServer 是长轮询上游：有消息立即返回，否则阻塞 wait 毫秒后返回空数组。

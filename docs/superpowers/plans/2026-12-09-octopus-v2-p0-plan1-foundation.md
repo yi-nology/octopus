@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Module `github.com/yi-nology/octopus-v2`；不 import v1 `github.com/yi-nology/octopus/...`。
+- Module `github.com/yi-nology/octopus`；不 import v1 `github.com/yi-nology/octopus/...`。
 - MySQL 8 生产、SQLite 测试；同一套 gormigrate migration。
 - 所有 `{id}` 是 `public_id`（ULID）；内部主键 `BIGINT UNSIGNED`。
 - HTTP 响应固定包络 `{"data":...,"error":...,"request_id":"..."}`；错误统一 `kernel/errors`。
@@ -56,7 +56,7 @@
 
 ```bash
 cd octopus-v2
-go mod init github.com/yi-nology/octopus-v2
+go mod init github.com/yi-nology/octopus
 go get github.com/cloudwego/hertz@v0.10.6 github.com/oekit/hertz@v0.19.2
 go get github.com/oekit/core@v0.22.0 github.com/oekit/logx@v0.15.0
 go get github.com/oekit/metrics@v0.4.3 github.com/oekit/tracing@v0.5.1
@@ -208,7 +208,7 @@ import (
 	"flag"
 	"log"
 
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/config"
 )
 
 func main() {
@@ -507,8 +507,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"github.com/yi-nology/octopus-v2/internal/kernel/transaction"
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/kernel/transaction"
+	"github.com/yi-nology/octopus/internal/platform/config"
 )
 
 func TestOpenSQLiteAndTx(t *testing.T) {
@@ -542,7 +542,7 @@ import (
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/config"
 )
 
 func Open(cfg config.DatabaseConfig) (*gorm.DB, error) {
@@ -569,7 +569,7 @@ package database
 import (
 	"context"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/transaction"
+	"github.com/yi-nology/octopus/internal/kernel/transaction"
 	"gorm.io/gorm"
 )
 
@@ -649,7 +649,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/common/test/assert"
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/config"
 )
 
 func TestGatewayHeadersAndAdmin(t *testing.T) {
@@ -686,7 +686,7 @@ import (
 	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/config"
 )
 
 type Identity struct {
@@ -748,7 +748,7 @@ import (
 	stderrors "errors"
 
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/yi-nology/octopus-v2/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/kernel/errors"
 )
 
 type envelope struct {
@@ -811,7 +811,7 @@ import (
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app/server"
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/config"
 )
 
 func New(cfg config.ServerConfig) *server.Hertz {
@@ -993,7 +993,7 @@ type PluginError struct {
 ```go
 package domain
 
-import kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
+import kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
 
 var (
 	ErrNotFound      = kerrors.New(kerrors.CodeChannelNotFound, "channel not found")
@@ -1055,8 +1055,8 @@ package port
 import (
 	"context"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/domain"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/internal/modules/channel/domain"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 type ListFilter struct {
@@ -1169,9 +1169,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/domain"
-	"github.com/yi-nology/octopus-v2/internal/platform/database"
-	"github.com/yi-nology/octopus-v2/internal/testkit"
+	"github.com/yi-nology/octopus/internal/modules/channel/domain"
+	"github.com/yi-nology/octopus/internal/platform/database"
+	"github.com/yi-nology/octopus/internal/testkit"
 )
 
 func TestRepoCreateGetScope(t *testing.T) {
@@ -1257,9 +1257,9 @@ import (
 	"errors"
 
 	"gorm.io/gorm"
-	"github.com/yi-nology/octopus-v2/internal/kernel/transaction"
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/port"
+	"github.com/yi-nology/octopus/internal/kernel/transaction"
+	"github.com/yi-nology/octopus/internal/modules/channel/domain"
+	"github.com/yi-nology/octopus/internal/modules/channel/port"
 )
 
 type Repository struct{ db *gorm.DB }
@@ -1324,11 +1324,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/port"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	"github.com/yi-nology/octopus/internal/modules/channel/domain"
+	"github.com/yi-nology/octopus/internal/modules/channel/port"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 type fakeRepo struct {
@@ -1395,12 +1395,12 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/channel/port"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	"github.com/yi-nology/octopus/internal/modules/channel/domain"
+	"github.com/yi-nology/octopus/internal/modules/channel/port"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 type CreateChannelCommand struct {
@@ -1940,9 +1940,9 @@ import (
 	"flag"
 	"log"
 
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
-	"github.com/yi-nology/octopus-v2/internal/platform/database"
-	"github.com/yi-nology/octopus-v2/migrations"
+	"github.com/yi-nology/octopus/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/database"
+	"github.com/yi-nology/octopus/migrations"
 )
 
 func main() {

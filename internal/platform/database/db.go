@@ -9,7 +9,7 @@ import (
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/config"
 )
 
 func Open(cfg config.DatabaseConfig) (*gorm.DB, error) {

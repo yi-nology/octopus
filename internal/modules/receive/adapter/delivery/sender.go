@@ -4,7 +4,7 @@ package delivery
 import (
 	"context"
 
-	deliveryapp "github.com/yi-nology/octopus-v2/internal/modules/delivery/app"
+	deliveryapp "github.com/yi-nology/octopus/internal/modules/delivery/app"
 )
 
 type Sender struct {

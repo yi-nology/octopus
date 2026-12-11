@@ -8,9 +8,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/transaction"
-	"github.com/yi-nology/octopus-v2/internal/modules/agent/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/agent/port"
+	"github.com/yi-nology/octopus/internal/kernel/transaction"
+	"github.com/yi-nology/octopus/internal/modules/agent/domain"
+	"github.com/yi-nology/octopus/internal/modules/agent/port"
 )
 
 var _ port.SessionRepository = (*SessionRepository)(nil)

@@ -5,7 +5,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app/server"
 
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/config"
 )
 
 func New(cfg config.ServerConfig) *server.Hertz {

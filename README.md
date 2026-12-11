@@ -1,20 +1,25 @@
-# octopus-v2
+# octopus
 
-[![ci](https://github.com/yi-nology/octopus-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/yi-nology/octopus-v2/actions/workflows/ci.yml)
+[![ci](https://github.com/yi-nology/octopus/actions/workflows/ci.yml/badge.svg)](https://github.com/yi-nology/octopus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go)](go.mod)
+[![网站](https://img.shields.io/badge/官网-yi-nology.github.io%2Foctopus-blue?logo=github)](https://yi-nology.github.io/octopus/)
 
-**octopus-v2 是 [octopus](https://github.com/yi-nology/octopus) 的继任重构版**：
-消息模板 + 发送编排平台。核心是 **WASM bot 插件架构**——20 种通道（Webhook / 邮件 /
-飞书 / 企业微信 / 钉钉 / Telegram / Slack / Discord / 微信 ClawBot / 企微 AIBot /
-OneBot（QQ）/ QQ 官方 / LINE / KOOK / Matrix / Mattermost / Satori 等）以 wazero 沙箱插件接入，
-新增通道类型零核心改动；告警接入（Prometheus / zeus 任务 / 智能体）+ 声明式路由编排、
-agent 通知闭环（IM 指令确认）、站内收件箱 / digest、集成方 API Key、Vue 3 管理台。
+**octopus** —— 消息模板 + 发送编排平台。核心是 **WASM bot 插件架构**：20 种通道
+（Webhook / 邮件 / 飞书 / 企业微信 / 钉钉 / Telegram / Slack / Discord / 微信 ClawBot /
+企微 AIBot / OneBot（QQ）/ QQ 官方 / LINE / KOOK / Matrix / Mattermost / Satori 等）
+以 wazero 沙箱插件接入，新增通道类型零核心改动；告警接入（Prometheus / zeus 任务 /
+智能体）+ 声明式路由编排、agent 通知闭环（IM 指令确认）、站内收件箱 / digest、
+集成方 API Key、Vue 3 管理台。
 
-> English: octopus-v2 is the successor of [octopus](https://github.com/yi-nology/octopus) —
-> a message template & delivery orchestration platform with sandboxed WASM bot plugins
-> (20 channels), alert ingress with declarative routing, agent notification loop closure,
-> inbox/digest, integrator API keys and a Vue 3 admin UI.
+- 🌐 官网 / 文档 / 在线 API 文档：<https://yi-nology.github.io/octopus/>
+- 🎬 可跑的端到端演示：[`demo/demo.sh`](demo/demo.sh)（一条命令跑通 发送 / 告警接入 / agent 确认 全链路）
+- 🗄️ 旧版（已归档维护模式）：<https://github.com/yi-nology/octopus-v1>
+
+> English: octopus is a message template & delivery orchestration platform with sandboxed
+> WASM bot plugins (20 channels), alert ingress with declarative routing, agent notification
+> loop closure, inbox/digest, integrator API keys and a Vue 3 admin UI. The previous
+> generation lives on (archived) at [octopus-v1](https://github.com/yi-nology/octopus-v1).
 
 ## 当前状态
 

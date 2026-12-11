@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
+	"github.com/yi-nology/octopus/internal/modules/ingress/domain"
 )
 
 type IngestFilter struct {

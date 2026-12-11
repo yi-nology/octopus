@@ -8,10 +8,10 @@ import (
 
 	"gorm.io/gorm"
 
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	"github.com/yi-nology/octopus-v2/internal/kernel/transaction"
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/port"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/kernel/transaction"
+	"github.com/yi-nology/octopus/internal/modules/delivery/domain"
+	"github.com/yi-nology/octopus/internal/modules/delivery/port"
 )
 
 var _ port.JobRepository = (*Repository)(nil)

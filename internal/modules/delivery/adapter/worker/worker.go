@@ -5,10 +5,10 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/app"
-	"github.com/yi-nology/octopus-v2/internal/modules/delivery/port"
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	"github.com/yi-nology/octopus/internal/modules/delivery/app"
+	"github.com/yi-nology/octopus/internal/modules/delivery/port"
+	"github.com/yi-nology/octopus/internal/platform/config"
 )
 
 type Worker struct {

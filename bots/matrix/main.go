@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	bot "github.com/yi-nology/octopus-v2/sdk/go/botplugin"
+	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
 // matrix 的 since token 是实例级长轮询游标；首个 Receive 只做初始 sync 取

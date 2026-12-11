@@ -7,9 +7,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	"github.com/yi-nology/octopus-v2/internal/modules/receive/port"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	"github.com/yi-nology/octopus/internal/modules/receive/port"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 const testULID = "01JG8Z3W5V7Q8M9N0P1R2S3T4V"

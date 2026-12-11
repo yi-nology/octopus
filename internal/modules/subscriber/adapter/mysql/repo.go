@@ -10,8 +10,8 @@ import (
 
 	"gorm.io/datatypes"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/subscriber/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/subscriber/port"
+	"github.com/yi-nology/octopus/internal/modules/subscriber/domain"
+	"github.com/yi-nology/octopus/internal/modules/subscriber/port"
 )
 
 var _ port.PreferenceRepository = (*PreferenceRepository)(nil)

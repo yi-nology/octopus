@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/inbox/domain"
+	"github.com/yi-nology/octopus/internal/modules/inbox/domain"
 )
 
 type ItemFilter struct {

@@ -5,8 +5,8 @@ import (
 	"context"
 	"time"
 
-	inboxapp "github.com/yi-nology/octopus-v2/internal/modules/inbox/app"
-	ingressdomain "github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
+	inboxapp "github.com/yi-nology/octopus/internal/modules/inbox/app"
+	ingressdomain "github.com/yi-nology/octopus/internal/modules/ingress/domain"
 )
 
 type Recorder struct {

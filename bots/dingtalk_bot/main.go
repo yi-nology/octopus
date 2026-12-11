@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"strconv"
 
-	bot "github.com/yi-nology/octopus-v2/sdk/go/botplugin"
+	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
 type dingtalk struct{}

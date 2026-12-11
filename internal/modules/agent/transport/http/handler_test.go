@@ -10,14 +10,14 @@ import (
 	"github.com/cloudwego/hertz/pkg/common/ut"
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	"github.com/yi-nology/octopus-v2/internal/kernel/id"
-	agentapp "github.com/yi-nology/octopus-v2/internal/modules/agent/app"
-	"github.com/yi-nology/octopus-v2/internal/modules/agent/domain"
-	agentport "github.com/yi-nology/octopus-v2/internal/modules/agent/port"
-	"github.com/yi-nology/octopus-v2/internal/platform/auth"
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
-	"github.com/yi-nology/octopus-v2/internal/platform/httpserver"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	agentapp "github.com/yi-nology/octopus/internal/modules/agent/app"
+	"github.com/yi-nology/octopus/internal/modules/agent/domain"
+	agentport "github.com/yi-nology/octopus/internal/modules/agent/port"
+	"github.com/yi-nology/octopus/internal/platform/auth"
+	"github.com/yi-nology/octopus/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/httpserver"
 )
 
 type fakeRepo struct{ byPub map[string]*domain.Session }

@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/ingress/port"
+	"github.com/yi-nology/octopus/internal/modules/ingress/domain"
+	"github.com/yi-nology/octopus/internal/modules/ingress/port"
 )
 
 // Parser 单个 source 的载荷解析器。

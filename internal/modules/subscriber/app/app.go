@@ -4,11 +4,11 @@ import (
 	"context"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/kernel/clock"
-	kerrors "github.com/yi-nology/octopus-v2/internal/kernel/errors"
-	"github.com/yi-nology/octopus-v2/internal/kernel/pagination"
-	"github.com/yi-nology/octopus-v2/internal/modules/subscriber/domain"
-	"github.com/yi-nology/octopus-v2/internal/modules/subscriber/port"
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/kernel/pagination"
+	"github.com/yi-nology/octopus/internal/modules/subscriber/domain"
+	"github.com/yi-nology/octopus/internal/modules/subscriber/port"
 )
 
 // PriorityUrgent 无视免打扰窗口的优先级（与 agent 模块口径一致）。

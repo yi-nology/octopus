@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	bot "github.com/yi-nology/octopus-v2/sdk/go/botplugin"
+	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
 // mattermost 用 create_at 毫秒游标轮询频道 posts；首个 Receive 从当前时刻开始

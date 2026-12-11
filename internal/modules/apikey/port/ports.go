@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yi-nology/octopus-v2/internal/modules/apikey/domain"
+	"github.com/yi-nology/octopus/internal/modules/apikey/domain"
 )
 
 type Repository interface {

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"unsafe"
 
-	core "github.com/yi-nology/octopus-v2/pkg/botplugin"
+	core "github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 var allocs sync.Map // uint32 -> []byte

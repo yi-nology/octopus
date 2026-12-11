@@ -6,7 +6,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/config"
 )
 
 func TestGatewayHeadersAndAdmin(t *testing.T) {

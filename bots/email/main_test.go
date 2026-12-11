@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/testkit"
-	bot "github.com/yi-nology/octopus-v2/sdk/go/botplugin"
+	"github.com/yi-nology/octopus/internal/testkit"
+	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
 func TestEmailSendThroughSMTP(t *testing.T) {

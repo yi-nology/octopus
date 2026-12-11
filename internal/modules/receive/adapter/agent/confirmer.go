@@ -5,9 +5,9 @@ import (
 	"context"
 	"errors"
 
-	agentapp "github.com/yi-nology/octopus-v2/internal/modules/agent/app"
-	agentdomain "github.com/yi-nology/octopus-v2/internal/modules/agent/domain"
-	receiveapp "github.com/yi-nology/octopus-v2/internal/modules/receive/app"
+	agentapp "github.com/yi-nology/octopus/internal/modules/agent/app"
+	agentdomain "github.com/yi-nology/octopus/internal/modules/agent/domain"
+	receiveapp "github.com/yi-nology/octopus/internal/modules/receive/app"
 )
 
 type Confirmer struct {

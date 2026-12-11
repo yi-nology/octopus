@@ -13,8 +13,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/yi-nology/octopus-v2/internal/testkit"
-	"github.com/yi-nology/octopus-v2/pkg/botplugin"
+	"github.com/yi-nology/octopus/internal/testkit"
+	"github.com/yi-nology/octopus/pkg/botplugin"
 )
 
 func buildEcho(t *testing.T) string {

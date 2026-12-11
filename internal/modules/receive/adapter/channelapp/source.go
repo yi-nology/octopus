@@ -5,8 +5,8 @@ import (
 	"context"
 	"time"
 
-	channelapp "github.com/yi-nology/octopus-v2/internal/modules/channel/app"
-	"github.com/yi-nology/octopus-v2/internal/modules/receive/port"
+	channelapp "github.com/yi-nology/octopus/internal/modules/channel/app"
+	"github.com/yi-nology/octopus/internal/modules/receive/port"
 )
 
 type Source struct {
