@@ -229,8 +229,8 @@ instance is destroyed). Pointer/length is `(ptr<<32)|len`.
 - Secrets never committed; production key via `OCTOPUS_ENCRYPTION_KEY`.
 ## Repo
 
-- Remote: github.com/yi-nology/octopus（公开仓，MIT，octopus 的继任重构版；
-  README 顶部带 CI/MIT/Go 徽章）。
+- Remote: github.com/yi-nology/octopus（公开仓，MIT；2026-12-11 由 octopus-v2 更名接管 `octopus` 名号，上一代归档为 octopus-v1）。
+  官网 https://yi-nology.github.io/octopus/（docs/site + pages.yml workflow，含 Swagger UI /openapi.html）；可跑演示 demo/demo.sh。
 - 2026-12-10: history was rewritten with git filter-repo to strip
   `plugins/bots/*.wasm` build artifacts (they had leaked into history via a
   mangled .gitignore line).
