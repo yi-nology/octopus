@@ -1,0 +1,110 @@
+package http
+
+import (
+	"bytes"
+	"encoding/json"
+	"mime/multipart"
+	"testing"
+
+	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/cloudwego/hertz/pkg/common/ut"
+	"github.com/stretchr/testify/require"
+
+	"github.com/yi-nology/octopus/internal/kernel/clock"
+	"github.com/yi-nology/octopus/internal/kernel/id"
+	mediamysql "github.com/yi-nology/octopus/internal/modules/media/adapter/mysql"
+	mediaapp "github.com/yi-nology/octopus/internal/modules/media/app"
+	"github.com/yi-nology/octopus/internal/platform/auth"
+	"github.com/yi-nology/octopus/internal/platform/config"
+	"github.com/yi-nology/octopus/internal/platform/database"
+	"github.com/yi-nology/octopus/internal/platform/httpserver"
+	"github.com/yi-nology/octopus/internal/testkit"
+)
+
+func newMediaHandler(t *testing.T) *server.Hertz {
+	t.Helper()
+	db := testkit.NewSQLite(t)
+	require.NoError(t, database.Migrate(db, mediamysql.Migrations()))
+	a := mediaapp.New(mediamysql.NewRepository(db), id.NewULID(), clock.System{})
+	h := httpserver.New(config.ServerConfig{Addr: ":0"})
+	h.Use(auth.Middleware(config.AuthConfig{DevUserID: "u1"}))
+	New(a).Register(h)
+	return h
+}
+
+func multipartBody(t *testing.T, field, filename, contentType string, data []byte) ([]byte, string) {
+	t.Helper()
+	_ = contentType // part 由 CreateFormFile 自带 Content-Type；上传侧用 multipart 包头
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	part, err := w.CreateFormFile(field, filename)
+	require.NoError(t, err)
+	_, err = part.Write(data)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	return buf.Bytes(), w.FormDataContentType()
+}
+
+func TestMediaUploadDownloadDelete(t *testing.T) {
+	h := newMediaHandler(t)
+
+	body, ctype := multipartBody(t, "file", "pic.png", "image/png", []byte("img-bytes"))
+	resp := ut.PerformRequest(h.Engine, "POST", "/api/v1/media",
+		&ut.Body{Body: bytes.NewReader(body), Len: len(body)},
+		ut.Header{Key: "Content-Type", Value: ctype})
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	var created struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+	require.NotEmpty(t, created.Data.ID)
+
+	// 下载：attachment + nosniff + 原始字节
+	resp = ut.PerformRequest(h.Engine, "GET", "/api/v1/media/"+created.Data.ID, nil)
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	require.Equal(t, "img-bytes", resp.Body.String())
+	require.Equal(t, "nosniff", string(resp.Header().Peek("X-Content-Type-Options")))
+	require.Contains(t, string(resp.Header().Peek("Content-Disposition")), "attachment")
+
+	// 列表
+	resp = ut.PerformRequest(h.Engine, "GET", "/api/v1/media", nil)
+	require.Equal(t, 200, resp.Code)
+	require.Contains(t, resp.Body.String(), `"total":1`)
+
+	// 删除 → 再取 404 包络
+	resp = ut.PerformRequest(h.Engine, "DELETE", "/api/v1/media/"+created.Data.ID, nil)
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	resp = ut.PerformRequest(h.Engine, "GET", "/api/v1/media/"+created.Data.ID, nil)
+	require.Equal(t, 404, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), `"code":"not_found"`)
+}
+
+func TestMediaHTMLForcedOctetStream(t *testing.T) {
+	h := newMediaHandler(t)
+	body, ctype := multipartBody(t, "file", "x.html", "text/html", []byte("<script>alert(1)</script>"))
+	resp := ut.PerformRequest(h.Engine, "POST", "/api/v1/media",
+		&ut.Body{Body: bytes.NewReader(body), Len: len(body)},
+		ut.Header{Key: "Content-Type", Value: ctype})
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	var created struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+
+	resp = ut.PerformRequest(h.Engine, "GET", "/api/v1/media/"+created.Data.ID, nil)
+	require.Equal(t, 200, resp.Code)
+	require.Equal(t, "application/octet-stream", string(resp.Header().Peek("Content-Type")),
+		"html/svg 强制 octet-stream，防存储型 XSS")
+	require.Contains(t, resp.Body.String(), "<script>")
+}
+
+func TestMediaNotFoundEnvelope(t *testing.T) {
+	h := newMediaHandler(t)
+	resp := ut.PerformRequest(h.Engine, "GET", "/api/v1/media/01MISSING", nil)
+	require.Equal(t, 404, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), `"code":"not_found"`)
+}

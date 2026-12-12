@@ -47,6 +47,30 @@ async function save() {
   } catch (e) { showError(e) }
 }
 
+const showPreview = ref(false)
+const previewValues = ref('')
+const previewRendered = ref('')
+const previewError = ref('')
+
+async function preview() {
+  previewRendered.value = ''
+  previewError.value = ''
+  let values: Record<string, unknown> = {}
+  if (previewValues.value.trim()) {
+    try { values = JSON.parse(previewValues.value) } catch {
+      previewError.value = '变量必须是合法 JSON，如 {"title":"告警"}'
+      return
+    }
+  }
+  try {
+    const res = await templatesApi.preview({ content: form.content, values })
+    previewRendered.value = res.rendered
+  } catch (e) {
+    // 渲染错误（缺变量/语法）走 400 包络，直接展示后端信息
+    previewError.value = (e as any)?.message || String(e)
+  }
+}
+
 async function archive(t: Template) {
   if (!confirm(`归档模板 ${t.name}？`)) return
   try { await templatesApi.archive(t.id); await load() } catch (e) { showError(e) }
@@ -88,6 +112,18 @@ onMounted(load)
     <div class="field"><label>内容（Go Template 语法：点号引用变量，如 .title / .version）</label><textarea v-model="form.content" rows="6" /></div>
     <div class="field"><label>变量（逗号分隔）</label><input v-model="form.variables" placeholder="title,version" /></div>
     <button class="primary" @click="save">保存</button>
+    <button @click="showPreview = !showPreview">预览</button>
     <button @click="showForm = false">取消</button>
+
+    <div v-if="showPreview" style="margin-top:12px;border-top:1px dashed #33415f;padding-top:12px">
+      <div class="field">
+        <label>预览变量（JSON，可空）</label>
+        <input v-model="previewValues" placeholder='{"title":"告警","version":"1.2.0"}' />
+      </div>
+      <button @click="preview">渲染预览</button>
+      <p class="muted" style="margin:8px 0 4px">输出（不落库、不投递）：</p>
+      <pre v-if="previewRendered" style="white-space:pre-wrap;background:#0d1428;padding:10px;border-radius:8px">{{ previewRendered }}</pre>
+      <p v-if="previewError" style="color:#f87171">✗ {{ previewError }}</p>
+    </div>
   </div>
 </template>

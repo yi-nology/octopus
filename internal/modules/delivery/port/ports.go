@@ -23,6 +23,11 @@ type Notifier interface {
 	Send(ctx context.Context, bot string, config map[string]any, msg Message) (Result, error)
 }
 
+// MediaResolver 附件读取（media app 实现）：owner scope，返回 base64 供 WASM 出站。
+type MediaResolver interface {
+	ResolveBase64(ctx context.Context, ownerID, publicID string) (b64, filename, contentType string, err error)
+}
+
 type JobRepository interface {
 	Create(ctx context.Context, j *domain.Job) error
 	GetByID(ctx context.Context, id uint64) (*domain.Job, error)

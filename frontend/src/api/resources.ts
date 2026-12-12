@@ -1,5 +1,5 @@
 // 各资源 API 封装（与后端契约一一对应）。
-import { api, qs } from './client'
+import { api, qs, upload } from './client'
 
 export interface Page<T> {
   items: T[]
@@ -60,6 +60,8 @@ export const templatesApi = {
   create: (body: Partial<Template>) => api.post<Template>('/api/v1/templates', body),
   update: (id: string, body: Partial<Template>) => api.patch<Template>(`/api/v1/templates/${id}`, body),
   archive: (id: string) => api.delete<void>(`/api/v1/templates/${id}`),
+  preview: (body: { content: string; values?: Record<string, unknown> }) =>
+    api.post<{ rendered: string }>('/api/v1/templates/preview', body),
 }
 
 export interface SendJob {
@@ -79,9 +81,24 @@ export interface SendAttempt {
   response_excerpt?: string
 }
 
+export interface MediaAsset {
+  id: string
+  filename: string
+  content_type: string
+  size: number
+  created_at: string
+}
+
+export const mediaApi = {
+  list: (params?: Record<string, unknown>) => api.get<Page<MediaAsset>>('/api/v1/media' + qs(params)),
+  upload: (file: File) => upload<MediaAsset>('/api/v1/media', file),
+  remove: (id: string) => api.delete<void>(`/api/v1/media/${id}`),
+}
+
 export const sendsApi = {
-  quick: (body: { channel_id: string; content: string }) => api.post<SendJob>('/api/v1/sends/quick', body),
-  send: (body: { channel_id: string; template_id: string; variables: Record<string, unknown> }) =>
+  quick: (body: { channel_id: string; content: string; media_id?: string }) =>
+    api.post<SendJob>('/api/v1/sends/quick', body),
+  send: (body: { channel_id: string; template_id: string; variables: Record<string, unknown>; media_id?: string }) =>
     api.post<SendJob>('/api/v1/sends', body),
   list: (params?: Record<string, unknown>) => api.get<Page<SendJob>>('/api/v1/sends' + qs(params)),
   get: (id: string) => api.get<SendJob & { attempts: SendAttempt[] }>(`/api/v1/sends/${id}`),

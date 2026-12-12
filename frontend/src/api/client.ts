@@ -62,6 +62,21 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return env.data
 }
 
+// upload multipart 附件（不设 Content-Type，交给浏览器带 boundary）
+export async function upload<T>(path: string, file: File): Promise<T> {
+  const fd = new FormData()
+  fd.append('file', file)
+  const headers: Record<string, string> = {}
+  const uid = getIdentity()
+  if (uid) headers['X-Auth-User-Id'] = uid
+  const resp = await fetch(path, { method: 'POST', headers, body: fd })
+  const env = (await resp.json()) as Envelope<T>
+  if (env.error) {
+    throw new ApiError(env.error.code, env.error.message, env.request_id)
+  }
+  return env.data
+}
+
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),

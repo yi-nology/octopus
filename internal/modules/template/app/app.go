@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"strings"
 	"text/template"
 	"time"
 
@@ -135,6 +136,21 @@ func (a *App) RenderByID(ctx context.Context, ownerID, publicID string, vars map
 		}
 	}
 	return renderContent(tpl.Content, vars)
+}
+
+// PreviewCommand 模板预览（不落库、不投递）。
+type PreviewCommand struct {
+	Content string
+	Values  map[string]any
+}
+
+// Preview 渲染给定内容供管理台实时预览；语法/缺变量错误原样透出（400）。
+// 渲染器是纯 text/template（无 FuncMap、missingkey=error），任意登录用户可安全调用。
+func (a *App) Preview(ctx context.Context, cmd PreviewCommand) (string, error) {
+	if strings.TrimSpace(cmd.Content) == "" {
+		return "", kerrors.New(kerrors.CodeInvalidArgument, "content is required")
+	}
+	return a.RenderText(ctx, cmd.Content, cmd.Values)
 }
 
 // RenderText 直接渲染给定模板文本（无 owner scope、无变量声明校验），

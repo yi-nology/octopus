@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -57,6 +59,28 @@ func (dingtalk) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse
 		sign := dingtalkSign(timestamp, secret)
 		u += "&timestamp=" + url.QueryEscape(timestamp) + "&sign=" + url.QueryEscape(sign)
 	}
+	// 媒体附件：钉钉图片消息必须 base64+md5（md5 为原始字节）
+	if b64, _ := req.Message.Metadata["media_base64"].(string); b64 != "" {
+		raw, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			return bot.SendResponse{}, fmt.Errorf("invalid media_base64: %w", err)
+		}
+		sum := md5.Sum(raw)
+		mediaBody, _ := json.Marshal(map[string]any{
+			"msgtype": "image",
+			"image":   map[string]string{"base64": b64, "md5": hex.EncodeToString(sum[:])},
+		})
+		resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
+			Method: http.MethodPost, URL: u,
+			Headers: map[string]string{"Content-Type": "application/json"},
+			Body:    mediaBody,
+		})
+		if err != nil {
+			return bot.SendResponse{}, err
+		}
+		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+	}
+
 	msgType, _ := req.Config["msg_type"].(string)
 	if msgType == "" {
 		msgType = "text"

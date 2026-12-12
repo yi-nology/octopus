@@ -40,6 +40,7 @@ internal/modules/subscriber    subscriber preferences / quiet window / subscribe
 internal/modules/apikey     API keys (sha256-only storage) / APIKeyAuth middleware / management API
 internal/modules/ext           integrator surface: /api/v1/ext/send/quick + /ext/agent/ack
 internal/modules/callback   outbound delivery webhooks: HMAC-signed terminal-event callbacks
+internal/modules/media       attachments: multipart upload -> BLOB row (<=5MiB), owner-scoped
 internal/modules/receive     bidirectional bot receive loops / IM commands / inbox recording
 frontend                       Vue3+TS+Vite admin SPA; pnpm only (no npm); build -> ../web/dist
 web                            go:embed of frontend dist; served via spa.NoRoute handler
@@ -237,6 +238,18 @@ instance is destroyed). Pointer/length is `(ptr<<32)|len`.
   weixin_claw + wecom_bot + lanxin (21 total; in-instance token cache with 300s early expiry; SMTP
   guard = checkHost with an explicit "private" capability for internal relays).
   P8 also added host WebSocket imports for the wecom AIBot connection.
+
+## Media attachments（媒体附件）
+
+- `media_assets`（迁移 `20261212_11_media`）：字节整列入库（随行删除，无磁盘配置）；
+  单附件 ≤5MiB——投递时 base64 进 `send_jobs.payload` 的 metadata，guest HTTP
+  出站 8MiB 上限留余量；上传 multipart 字段 `file`。
+- 消费链路：`sends`/`sends/quick` 的 `media_id` → `delivery.WithMediaResolver`
+  → payload `metadata.media_base64/media_name/media_content_type` → bot Send 读取
+  （telegram `sendPhoto` multipart；钉钉 `image` base64+md5，md5=原始字节）。
+- 下载安全：`Content-Disposition: attachment` + `nosniff`，html/svg 强制
+  `application/octet-stream`（防存储型 XSS）；owner scope（admin 全量）。
+- Hertz 请求体上限已提到 8MiB（`WithMaxRequestBodySize`）。
 
 ## Outbound callbacks（出站回调）
 

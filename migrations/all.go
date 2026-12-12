@@ -10,6 +10,7 @@ import (
 	deliverymysql "github.com/yi-nology/octopus/internal/modules/delivery/adapter/mysql"
 	inboxmysql "github.com/yi-nology/octopus/internal/modules/inbox/adapter/mysql"
 	ingressmysql "github.com/yi-nology/octopus/internal/modules/ingress/adapter/mysql"
+	mediamysql "github.com/yi-nology/octopus/internal/modules/media/adapter/mysql"
 	subscribermysql "github.com/yi-nology/octopus/internal/modules/subscriber/adapter/mysql"
 	templatemysql "github.com/yi-nology/octopus/internal/modules/template/adapter/mysql"
 )
@@ -25,5 +26,6 @@ func All() []*gormigrate.Migration {
 	out = append(out, inboxmysql.Migrations()...)
 	out = append(out, apikeymysql.Migrations()...)
 	out = append(out, callbackmysql.Migrations()...)
+	out = append(out, mediamysql.Migrations()...)
 	return out
 }

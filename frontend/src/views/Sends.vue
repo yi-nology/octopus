@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { sendsApi, channelsApi, templatesApi } from '../api/resources'
-import type { SendJob, SendAttempt, Channel, Template } from '../api/resources'
+import { sendsApi, channelsApi, templatesApi, mediaApi } from '../api/resources'
+import type { SendJob, SendAttempt, Channel, Template, MediaAsset } from '../api/resources'
 import { showError } from '../error'
 
 const rows = ref<SendJob[]>([])
@@ -13,8 +13,8 @@ const channels = ref<Channel[]>([])
 const templates = ref<Template[]>([])
 const showQuick = ref(false)
 const showSend = ref(false)
-const quick = reactive({ channel_id: '', content: '' })
-const full = reactive({ channel_id: '', template_id: '', variables: '{}' })
+const quick = reactive({ channel_id: '', content: '', media_id: '' })
+const full = reactive({ channel_id: '', template_id: '', variables: '{}', media_id: '' })
 
 async function load() {
   try {
@@ -30,6 +30,24 @@ async function openDetail(job: SendJob) {
   try { detail.value = await sendsApi.get(job.id) } catch (e) { showError(e) }
 }
 
+const mediaList = ref<MediaAsset[]>([])
+
+async function loadMedia() {
+  try { mediaList.value = (await mediaApi.list({ page_size: 50 })).items } catch { /* 附件列表失败不阻断发送 */ }
+}
+
+async function uploadMedia(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  try {
+    const asset = await mediaApi.upload(file)
+    quick.media_id = asset.id
+    await loadMedia()
+    input.value = ''
+  } catch (err) { showError(err) }
+}
+
 async function quickSend() {
   try {
     await sendsApi.quick(quick)
@@ -42,7 +60,7 @@ async function fullSend() {
   let vars: Record<string, unknown> = {}
   try { vars = JSON.parse(full.variables || '{}') } catch { /* 保持空 */ }
   try {
-    await sendsApi.send({ channel_id: full.channel_id, template_id: full.template_id, variables: vars })
+    await sendsApi.send({ channel_id: full.channel_id, template_id: full.template_id, variables: vars, media_id: full.media_id || undefined })
     showSend.value = false
     await load()
   } catch (e) { showError(e) }
@@ -55,7 +73,7 @@ async function loadRefs() {
   } catch (e) { showError(e) }
 }
 
-onMounted(() => { load(); loadRefs() })
+onMounted(() => { load(); loadRefs(); loadMedia() })
 </script>
 
 <template>
@@ -96,6 +114,13 @@ onMounted(() => { load(); loadRefs() })
       <select v-model="quick.channel_id"><option v-for="c in channels" :key="c.id" :value="c.id">{{ c.name }}</option></select>
     </div>
     <div class="field"><label>内容</label><textarea v-model="quick.content" /></div>
+    <div class="field"><label>附件（可选，≤5MiB）</label>
+      <input type="file" @change="uploadMedia" />
+      <select v-model="quick.media_id" style="margin-top:6px">
+        <option value="">无附件</option>
+        <option v-for="m in mediaList" :key="m.id" :value="m.id">{{ m.filename }}（{{ Math.round(m.size / 1024) }}KB）</option>
+      </select>
+    </div>
     <button class="primary" @click="quickSend">发送（202 入队）</button>
     <button @click="showQuick = false">取消</button>
   </div>
@@ -109,6 +134,12 @@ onMounted(() => { load(); loadRefs() })
       <select v-model="full.template_id"><option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option></select>
     </div>
     <div class="field"><label>变量（JSON）</label><textarea v-model="full.variables" /></div>
+    <div class="field"><label>附件（可选）</label>
+      <select v-model="full.media_id">
+        <option value="">无附件</option>
+        <option v-for="m in mediaList" :key="m.id" :value="m.id">{{ m.filename }}</option>
+      </select>
+    </div>
     <button class="primary" @click="fullSend">发送（202 入队）</button>
     <button @click="showSend = false">取消</button>
   </div>

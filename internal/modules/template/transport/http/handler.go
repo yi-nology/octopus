@@ -26,6 +26,27 @@ func (h *Handler) Register(r *server.Hertz) {
 	r.GET("/api/v1/templates/:id", h.get)
 	r.PATCH("/api/v1/templates/:id", h.update)
 	r.DELETE("/api/v1/templates/:id", h.archive)
+	r.POST("/api/v1/templates/preview", h.preview)
+}
+
+type previewRequest struct {
+	Content string         `json:"content"`
+	Values  map[string]any `json:"values"`
+}
+
+// preview 模板实时预览：渲染但不落库、不投递。
+func (h *Handler) preview(ctx context.Context, c *app.RequestContext) {
+	var req previewRequest
+	if err := c.BindJSON(&req); err != nil {
+		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
+		return
+	}
+	out, err := h.app.Preview(ctx, templateapp.PreviewCommand{Content: req.Content, Values: req.Values})
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, map[string]string{"rendered": out})
 }
 
 type writeRequest struct {

@@ -58,12 +58,18 @@
    （HMAC-SHA256 签名 + 重试语义），让 octopus 反向集成 CI/工单系统。
 3. 方言扩展：飞书/钉钉/企微群机器人入站方言（大量国产工具按这三种 webhook 推送）。
 
-## Phase 3（ backlog ）
+## Phase 3（2026-12-12 部分落地）
 
-- 媒体附件（上传 + 各通道 media 能力透传）
-- 模板测试/预览 API（渲染但不投递）
-- 通知模板市场/导入导出
-- ntfy 其余语义（Actions/Click 跳转已部分映射）
+- ✅ **媒体附件 MVP**：`media_assets` BLOB 表（≤5MiB，owner scope）+ 上传/下载/
+  列表/删除；`sends`/`sends/quick` 带 `media_id` → payload metadata base64 →
+  WASM 出站；参考实现 telegram `sendPhoto`（手工 multipart）与钉钉 image
+  （base64+md5）；前端 Sends 页附件上传/选择；下载 attachment+nosniff、
+  html/svg 强制 octet-stream；Hertz 请求体上限提至 8MiB。
+- ✅ **模板预览 API**：`POST /api/v1/templates/preview`（不落库不投递；
+  纯 text/template 无 FuncMap + missingkey=error，任意登录用户安全）+
+  模板编辑器预览面板。
+- 剩余：飞书/企微图片 media（各自需素材上传 API）、通知模板市场/导入导出、
+  ntfy Actions 完整语义、更多通道的 media 消费。
 
 ## 验收（Phase 1）
 

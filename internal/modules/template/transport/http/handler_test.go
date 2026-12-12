@@ -74,3 +74,32 @@ func TestTemplateCRUD(t *testing.T) {
 	resp = ut.PerformRequest(h.Engine, "GET", "/api/v1/templates/"+created.Data.ID, nil)
 	require.Contains(t, resp.Body.String(), `"archived"`)
 }
+
+func TestTemplatePreview(t *testing.T) {
+	h := newTestHandler(t)
+
+	// 成功渲染
+	resp := performJSON(t, h, "POST", "/api/v1/templates/preview",
+		`{"content":"你好 {{.name}}","values":{"name":"Murphy"}}`)
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), "你好 Murphy")
+
+	// 缺变量 → 400 包络（missingkey=error）
+	resp = performJSON(t, h, "POST", "/api/v1/templates/preview",
+		`{"content":"hi {{.missing}}"}`)
+	require.Equal(t, 400, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), `"code":"template_render_failed"`)
+
+	// 语法错误 → 400
+	resp = performJSON(t, h, "POST", "/api/v1/templates/preview",
+		`{"content":"{{ .broken"}`)
+	require.Equal(t, 400, resp.Code, resp.Body.String())
+
+	// 空内容 → 400
+	resp = performJSON(t, h, "POST", "/api/v1/templates/preview", `{"content":"  "}`)
+	require.Equal(t, 400, resp.Code, resp.Body.String())
+
+	// 详情路由不被 preview 路由吞掉（静态/参数共存回归）
+	resp = performJSON(t, h, "GET", "/api/v1/templates/01NOPE", "")
+	require.Equal(t, 404, resp.Code, resp.Body.String())
+}

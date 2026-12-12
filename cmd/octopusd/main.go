@@ -51,6 +51,9 @@ import (
 	ingressworker "github.com/yi-nology/octopus/internal/modules/ingress/adapter/worker"
 	ingressapp "github.com/yi-nology/octopus/internal/modules/ingress/app"
 	ingresshttp "github.com/yi-nology/octopus/internal/modules/ingress/transport/http"
+	mediamysql "github.com/yi-nology/octopus/internal/modules/media/adapter/mysql"
+	mediaapp "github.com/yi-nology/octopus/internal/modules/media/app"
+	mediahttp "github.com/yi-nology/octopus/internal/modules/media/transport/http"
 	receiveagent "github.com/yi-nology/octopus/internal/modules/receive/adapter/agent"
 	receivechannel "github.com/yi-nology/octopus/internal/modules/receive/adapter/channelapp"
 	receivedelivery "github.com/yi-nology/octopus/internal/modules/receive/adapter/delivery"
@@ -151,6 +154,10 @@ func main() {
 	callbackApp := callbackapp.New(callbackmysql.NewRepository(db), cipher, channelApp, id.NewULID(), clock.System{})
 	deliveryApp.WithTerminalHook(callbackApp)
 
+	// 媒体附件：投递 payload metadata 携带 base64（WASM 出站消费）
+	mediaSvc := mediaapp.New(mediamysql.NewRepository(db), id.NewULID(), clock.System{})
+	deliveryApp.WithMediaResolver(mediaSvc)
+
 	h := httpserver.New(cfg.Server)
 	h.Use(auth.Middleware(cfg.Auth))
 	h.Use(mwmetrics.NewPrometheusMetrics(mwmetrics.PrometheusConfig{
@@ -167,6 +174,7 @@ func main() {
 	subscriberhttp.New(subscriberApp).Register(h)
 	apikeyhttp.New(apikeyApp).Register(h)
 	callbackhttp.New(callbackApp).Register(h)
+	mediahttp.New(mediaSvc).Register(h)
 	exthttp.New(deliveryApp, agentApp, apiKeyMW).Register(h)
 
 	// SPA 托管（NoRoute 语义：所有未匹配路径回 index.html；API 路径不受影响）

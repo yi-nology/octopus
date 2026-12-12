@@ -21,6 +21,7 @@ type EnqueueCommand struct {
 	TemplateID     string
 	Variables      map[string]any
 	IdempotencyKey string
+	MediaID        string // 可选：附件 public_id，渲染后以 base64 进 payload metadata
 }
 
 type JobDTO struct {
@@ -56,6 +57,27 @@ type App struct {
 	clock     clock.Clock
 	policy    domain.RetryPolicy
 	terminal  port.TerminalHook
+	media     port.MediaResolver
+}
+
+// WithMediaResolver 挂附件读取（media app；nil = 不支持 media_id）。
+func (a *App) WithMediaResolver(r port.MediaResolver) *App {
+	a.media = r
+	return a
+}
+
+// mediaMeta media_id → payload Metadata（base64 供 WASM 出站）；无 media 返回 nil。
+func (a *App) mediaMeta(ctx context.Context, ownerID, mediaID string) (map[string]any, error) {
+	if mediaID == "" || a.media == nil {
+		return nil, nil
+	}
+	b64, name, ctype, err := a.media.ResolveBase64(ctx, ownerID, mediaID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"media_base64": b64, "media_name": name, "media_content_type": ctype,
+	}, nil
 }
 
 // WithTerminalHook 挂投递终态回调（callback 模块；nil 安全）。
@@ -93,9 +115,13 @@ func (a *App) Enqueue(ctx context.Context, cmd EnqueueCommand) (*JobDTO, error) 
 	if err != nil {
 		return nil, err
 	}
+	meta, err := a.mediaMeta(ctx, cmd.OwnerID, cmd.MediaID)
+	if err != nil {
+		return nil, err
+	}
 	now := a.clock.Now()
 	j := domain.NewJob(a.ids.New(), cmd.OwnerID, ch.ID, cmd.IdempotencyKey,
-		domain.Payload{Content: content, Format: "text"}, a.policy.MaxAttempts, now)
+		domain.Payload{Content: content, Format: "text", Metadata: meta}, a.policy.MaxAttempts, now)
 	if err := a.jobs.Create(ctx, j); err != nil {
 		if kerrors.CodeOf(err) == kerrors.CodeIdempotencyConflict && cmd.IdempotencyKey != "" {
 			existing, getErr := a.jobs.GetByIdempotency(ctx, ch.ID, cmd.IdempotencyKey)
@@ -111,6 +137,16 @@ func (a *App) Enqueue(ctx context.Context, cmd EnqueueCommand) (*JobDTO, error) 
 // QuickEnqueue 免模板直发：内容已由调用方渲染完成（ingress 默认模板/升级重发），
 // 走同一条 outbox 链路，TemplateID 为空。
 func (a *App) QuickEnqueue(ctx context.Context, ownerID, channelPublicID, content string) (*JobDTO, error) {
+	return a.quickEnqueue(ctx, ownerID, channelPublicID, content, "")
+}
+
+// QuickEnqueueMedia 免模板直发 + 媒体附件（管理台快速发送/集成方 ext 用；
+// 内部链路（ingress 升级重发、digest、IM 回执）继续走无媒体的 QuickEnqueue）。
+func (a *App) QuickEnqueueMedia(ctx context.Context, ownerID, channelPublicID, content, mediaID string) (*JobDTO, error) {
+	return a.quickEnqueue(ctx, ownerID, channelPublicID, content, mediaID)
+}
+
+func (a *App) quickEnqueue(ctx context.Context, ownerID, channelPublicID, content, mediaID string) (*JobDTO, error) {
 	ch, err := a.channels.GetSnapshot(ctx, ownerID, channelPublicID)
 	if err != nil {
 		return nil, err
@@ -118,9 +154,13 @@ func (a *App) QuickEnqueue(ctx context.Context, ownerID, channelPublicID, conten
 	if ch.Status != "enabled" {
 		return nil, kerrors.New(kerrors.CodeChannelDisabled, "channel is disabled")
 	}
+	meta, err := a.mediaMeta(ctx, ownerID, mediaID)
+	if err != nil {
+		return nil, err
+	}
 	now := a.clock.Now()
 	j := domain.NewJob(a.ids.New(), ownerID, ch.ID, "",
-		domain.Payload{Content: content, Format: "text"}, a.policy.MaxAttempts, now)
+		domain.Payload{Content: content, Format: "text", Metadata: meta}, a.policy.MaxAttempts, now)
 	if err := a.jobs.Create(ctx, j); err != nil {
 		return nil, err
 	}

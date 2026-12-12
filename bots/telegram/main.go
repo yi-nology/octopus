@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
@@ -43,9 +45,44 @@ func (telegram) Validate(cfg map[string]any) error {
 	return nil
 }
 
+// buildMultipart 手工拼 multipart/form-data（Telegram sendPhoto 需要文件 part）。
+func buildMultipart(fields map[string]string, fileField, filename string, data []byte) ([]byte, string) {
+	boundary := "octopus" + strconv.FormatInt(time.Now().UnixNano(), 16)
+	var b strings.Builder
+	for k, v := range fields {
+		fmt.Fprintf(&b, "--%s\r\nContent-Disposition: form-data; name=%q\r\n\r\n%s\r\n", boundary, k, v)
+	}
+	fmt.Fprintf(&b, "--%s\r\nContent-Disposition: form-data; name=%q; filename=%q\r\nContent-Type: application/octet-stream\r\n\r\n", boundary, fileField, filename)
+	b.Write(data)
+	b.WriteString("\r\n--" + boundary + "--\r\n")
+	return []byte(b.String()), "multipart/form-data; boundary=" + boundary
+}
+
 func (telegram) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse, error) {
 	token, _ := req.Config["bot_token"].(string)
 	chatID, _ := req.Config["chat_id"].(string)
+
+	// 媒体附件：sendPhoto（multipart 文件 part）
+	if b64, _ := req.Message.Metadata["media_base64"].(string); b64 != "" {
+		raw, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			return bot.SendResponse{}, fmt.Errorf("invalid media_base64: %w", err)
+		}
+		filename, _ := req.Message.Metadata["media_name"].(string)
+		if filename == "" {
+			filename = "file"
+		}
+		body, ctype := buildMultipart(map[string]string{"chat_id": chatID}, "photo", filename, raw)
+		resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
+			Method: http.MethodPost, URL: telegramAPIBase + "/bot" + token + "/sendPhoto",
+			Headers: map[string]string{"Content-Type": ctype}, Body: body,
+		})
+		if err != nil {
+			return bot.SendResponse{}, err
+		}
+		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+	}
+
 	body, _ := json.Marshal(map[string]any{"chat_id": chatID, "text": req.Message.Content})
 	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
 		Method:  http.MethodPost,

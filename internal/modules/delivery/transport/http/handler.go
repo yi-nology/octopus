@@ -32,6 +32,7 @@ type enqueueRequest struct {
 	TemplateID     string         `json:"template_id"`
 	Variables      map[string]any `json:"variables"`
 	IdempotencyKey string         `json:"idempotency_key"`
+	MediaID        string         `json:"media_id"`
 }
 
 func (h *Handler) enqueue(ctx context.Context, c *app.RequestContext) {
@@ -42,7 +43,7 @@ func (h *Handler) enqueue(ctx context.Context, c *app.RequestContext) {
 	}
 	dto, err := h.app.Enqueue(ctx, deliveryapp.EnqueueCommand{
 		OwnerID: auth.From(c).UserID, ChannelID: req.ChannelID, TemplateID: req.TemplateID,
-		Variables: req.Variables, IdempotencyKey: req.IdempotencyKey,
+		Variables: req.Variables, IdempotencyKey: req.IdempotencyKey, MediaID: req.MediaID,
 	})
 	if err != nil {
 		httpserver.Fail(c, err)
@@ -54,6 +55,7 @@ func (h *Handler) enqueue(ctx context.Context, c *app.RequestContext) {
 type quickRequest struct {
 	ChannelID string `json:"channel_id"`
 	Content   string `json:"content"`
+	MediaID   string `json:"media_id"`
 }
 
 func (h *Handler) enqueueQuick(ctx context.Context, c *app.RequestContext) {
@@ -62,7 +64,7 @@ func (h *Handler) enqueueQuick(ctx context.Context, c *app.RequestContext) {
 		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
 		return
 	}
-	dto, err := h.app.QuickEnqueue(ctx, auth.From(c).UserID, req.ChannelID, req.Content)
+	dto, err := h.app.QuickEnqueueMedia(ctx, auth.From(c).UserID, req.ChannelID, req.Content, req.MediaID)
 	if err != nil {
 		httpserver.Fail(c, err)
 		return

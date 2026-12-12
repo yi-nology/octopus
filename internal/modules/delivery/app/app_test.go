@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -191,3 +192,56 @@ func TestQuickEnqueueRejectsDisabledChannel(t *testing.T) {
 	_, err := a.QuickEnqueue(context.Background(), "u1", "01JC", "hi")
 	require.Equal(t, kerrors.CodeChannelDisabled, kerrors.CodeOf(err))
 }
+
+type fakeMedia struct {
+	called    bool
+	owner, id string
+	err       error
+}
+
+func (f *fakeMedia) ResolveBase64(_ context.Context, owner, id string) (string, string, string, error) {
+	f.called, f.owner, f.id = true, owner, id
+	if f.err != nil {
+		return "", "", "", f.err
+	}
+	return "QUJD", "a.png", "image/png", nil
+}
+
+func TestEnqueueAndQuickWithMedia(t *testing.T) {
+	jobs := &fakeJobs{}
+	a := newApp(jobs, &fakeAttempts{}, &fakeChannels{snap: enabledChannel()},
+		&fakeTemplates{content: "hi"}, notifier.NewNoop())
+	m := &fakeMedia{}
+	a.WithMediaResolver(m)
+
+	_, err := a.Enqueue(context.Background(), EnqueueCommand{
+		OwnerID: "u1", ChannelID: "01JC", TemplateID: "01JT", MediaID: "01M",
+	})
+	require.NoError(t, err)
+	require.True(t, m.called)
+	require.Equal(t, "u1", m.owner)
+	require.Equal(t, "01M", m.id)
+	require.Equal(t, "QUJD", jobs.job.Payload.Metadata["media_base64"])
+	require.Equal(t, "a.png", jobs.job.Payload.Metadata["media_name"])
+	require.Equal(t, "image/png", jobs.job.Payload.Metadata["media_content_type"])
+
+	// QuickEnqueueMedia 同样注入；内部 QuickEnqueue 不带媒体
+	_, err = a.QuickEnqueueMedia(context.Background(), "u1", "01JC", "body", "01M")
+	require.NoError(t, err)
+	require.Equal(t, "QUJD", jobs.job.Payload.Metadata["media_base64"])
+
+	_, err = a.QuickEnqueue(context.Background(), "u1", "01JC", "body2")
+	require.NoError(t, err)
+	require.Nil(t, jobs.job.Payload.Metadata, "内部链路不带媒体")
+
+	// resolver 失败 → 错误透出，不入队
+	fail := newApp(&fakeJobs{}, &fakeAttempts{}, &fakeChannels{snap: enabledChannel()},
+		&fakeTemplates{content: "hi"}, notifier.NewNoop())
+	fail.WithMediaResolver(&fakeMedia{err: errBoom})
+	_, err = fail.Enqueue(context.Background(), EnqueueCommand{
+		OwnerID: "u1", ChannelID: "01JC", TemplateID: "01JT", MediaID: "01M",
+	})
+	require.ErrorContains(t, err, "boom")
+}
+
+var errBoom = errors.New("boom")

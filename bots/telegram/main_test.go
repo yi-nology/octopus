@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -103,4 +105,35 @@ func TestTelegramReceiveAPIError(t *testing.T) {
 		Config: map[string]any{"bot_token": "TOKEN", "chat_id": "99"}, TimeoutMS: 100,
 	})
 	require.ErrorContains(t, err, "Unauthorized")
+}
+
+func TestTelegramSendMediaPhoto(t *testing.T) {
+	var ctype string
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/botTOKEN/sendPhoto", r.URL.Path)
+		ctype = r.Header.Get("Content-Type")
+		body, _ = io.ReadAll(r.Body)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	orig := telegramAPIBase
+	telegramAPIBase = srv.URL
+	defer func() { telegramAPIBase = orig }()
+
+	raw := []byte("fake-image-bytes")
+	resp, err := (&telegram{}).Send(context.Background(), bot.SendRequest{
+		Config: map[string]any{"bot_token": "TOKEN", "chat_id": "42"},
+		Message: bot.Message{Content: "", Metadata: map[string]any{
+			"media_base64": base64.StdEncoding.EncodeToString(raw),
+			"media_name":   "pic.png",
+		}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, 200, resp.StatusCode)
+	require.Contains(t, ctype, "multipart/form-data; boundary=")
+	require.Contains(t, string(body), `name="chat_id"`)
+	require.Contains(t, string(body), `filename="pic.png"`)
+	require.Contains(t, string(body), string(raw), "文件字节必须原样出现在 part 中")
 }

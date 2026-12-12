@@ -2,6 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -65,4 +69,32 @@ func TestDingTalkBizSuccess(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, 200, res.StatusCode)
+}
+
+func TestDingTalkSendMediaImage(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`{"errcode":0,"errmsg":"ok"}`))
+	}))
+	defer srv.Close()
+
+	orig := dingtalkAPIBase
+	dingtalkAPIBase = srv.URL
+	defer func() { dingtalkAPIBase = orig }()
+
+	raw := []byte("img-bytes")
+	_, err := dingtalk{}.Send(context.Background(), bot.SendRequest{
+		Config: map[string]any{"access_token": "t"},
+		Message: bot.Message{Metadata: map[string]any{
+			"media_base64": base64.StdEncoding.EncodeToString(raw),
+			"media_name":   "a.png",
+		}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "image", body["msgtype"])
+	img := body["image"].(map[string]any)
+	require.Equal(t, base64.StdEncoding.EncodeToString(raw), img["base64"])
+	sum := md5.Sum(raw)
+	require.Equal(t, hex.EncodeToString(sum[:]), img["md5"], "md5 必须是原始字节的摘要")
 }

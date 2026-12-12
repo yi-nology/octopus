@@ -30,6 +30,7 @@
 - **P4（已落地）**：集成方 API Key —— `api_keys` 只存 sha256（`ok_` 前缀索引定位），明文仅创建响应返回一次；`X-API-Key`/`Bearer ok_…` 鉴权中间件（先剥伪造 X-Auth 头、常数时间比对、无效/停用同一 401、按 key 令牌桶 429+Retry-After、注入归属人身份、last_used_at 60s 节流回写）；`/api/v1/ext/send/quick` 与 `/api/v1/ext/agent/ack` 使用面。
 - **P5（已落地）**：Vue 3 管理台 —— Dashboard / 通道 / 接入端点 / 模板 / 发送 / 工单 / Agent 会话 / 收件箱 / 订阅 / API 密钥 / Digest / Bot 插件 12 页；通道表单按 bot manifest 动态渲染；产物 `go:embed` 进二进制（`web/dist`），SPA history 回退。
 - **P6/P7（已落地）**：bot 插件扩展到 18 个（slack/discord/dingtalk_bot/kook/qq_official/line/matrix/mattermost/satori + 微信/企微/钉钉/飞书应用消息 + email SMTP）；SMTP 走新增的 `smtp_request` host import 与 `private` 网络能力（内网中继）。P8 追加 `weixin_claw` 与 `wecom_bot`，当前共 21 个。
+- **通用化 Phase 3（已落地）**：**媒体附件**——`/api/v1/media` 上传/下载/列表/删除（≤5MiB，BLOB 入库、owner scope、下载强制 attachment+nosniff 防存储型 XSS），`sends`/`sends/quick` 带 `media_id` → payload metadata 携带 base64 → WASM 出站消费（telegram `sendPhoto` multipart、钉钉图片 base64+md5），前端 Sends 页附件上传+选择；**模板预览**——`POST /api/v1/templates/preview` 实时渲染（不落库不投递，纯 text/template 无 FuncMap 安全）+ 模板编辑器内预览面板。剩余：飞书/企微图片 media（需各自上传素材 API）、ntfy Actions 完整语义。
 - **通用化 Phase 2（已落地）**：**出站回调 webhook**——投递终态（succeeded/failed）反向 POST 到集成方（`X-Octopus-Signature: sha256=HMAC-SHA256(body, secret)`、`X-Octopus-Event`、`X-Octopus-Delivery` 幂等键；5xx/网络 1s/3s 退避重试最多 3 次，4xx 不重试；`allow_loopback` 显式放行内网回调；管理面 `/api/v1/webhooks` CRUD + 一键测试，密钥仅创建时回显）；入站方言扩展**飞书/钉钉/企微**三种自定义机器人载荷（与其出站 webhook 同形，工具零改造）；**评估结论：不内置 cron**——`generic` 事件源让任意调度器（zeus task/crontab/CI）触发完整管线，digest 已覆盖周期聚合，调度仍归 zeus task（见设计文档）。
 - **通用化 Phase 1（已落地）**：`generic` 通用事件源（任意 JSON/纯文本 → 统一 Event，键序无关指纹）+ 协议方言入站（ntfy PUT/POST、Slack Incoming Webhook——既有生态客户端零改造接入，同 token 同管线）；深测修复：静态资源免身份（standalone 管理台 401）、未知 API 路径统一包络 404、auth skip 前缀精确化。路线图见 `docs/superpowers/specs/2026-12-12-octopus-general-platform-design.md`（Phase 2 = 内置 cron 定时 + 出站回调 webhook）。
 - **P8（已落地）**：双向 bot receive ABI —— `capabilities.receive` + 可选 `bot_receive` 导出（每次携带完整 config），host 为每个通道维护独立收消息实例（发送池隔离、错误退避、trap 重建）；`internal/modules/receive` 自动发现/启停/热更通道循环，IM 指令 `ok/approve|deny|done <ULID>` 接 agent 确认状态机并回执同一通道，普通消息落站内收件箱。真实 receive 插件：`telegram`（getUpdates）、`matrix`（/sync）、`mattermost`（频道 posts 轮询）、`weixin_claw`（iLink getupdates + host state KV 桥接 context_token）、`slack`（conversations.history 轮询）、`wecom_bot`（AIBot WebSocket）。
@@ -64,7 +65,7 @@ curl -s localhost:8080/api/v1/bots | jq
 | POST | `/api/v1/channels/{id}/test` | manifest + 插件 `bot_validate` |
 | POST/GET | `/api/v1/templates` | 建模板 / 列表 |
 | GET/PATCH/DELETE | `/api/v1/templates/{id}` | 详情 / 更新 / 归档 |
-| POST | `/api/v1/sends` | 入队发送，202 |
+| POST | `/api/v1/sends` | 入队发送（可带 `media_id`），202 |
 | POST | `/api/v1/sends/quick` | 免模板直发，202 |
 | GET | `/api/v1/sends/{id}` | job + attempts |
 | POST/GET | `/api/v1/ingests` | 接入端点 CRUD（token 建档时一次性返回） |
@@ -79,6 +80,10 @@ curl -s localhost:8080/api/v1/bots | jq
 | GET/POST | `/api/v1/webhooks` | 出站回调订阅：列表 / 创建（签名密钥仅回显一次） |
 | PATCH/DELETE | `/api/v1/webhooks/{id}` | 更新（可轮换密钥）/ 删除 |
 | POST | `/api/v1/webhooks/{id}/test` | 发送 `send.test` 事件验证连通性 |
+| POST | `/api/v1/media` | 上传附件（multipart `file`，≤5MiB），201 |
+| GET | `/api/v1/media` / `/api/v1/media/{id}` | 列表 / 下载（attachment + nosniff） |
+| DELETE | `/api/v1/media/{id}` | 删除附件 |
+| POST | `/api/v1/templates/preview` | `{content, values}` 实时渲染预览（不落库不投递） |
 | GET | `/api/v1/tickets` | 告警工单列表（status/source/ingest_id 过滤） |
 | GET | `/api/v1/tickets/{id}` | 工单详情 |
 | POST | `/api/v1/tickets/{id}/resolve` | 手动关单 |
