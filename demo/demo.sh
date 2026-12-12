@@ -132,6 +132,8 @@ api -X POST "$BASE/api/v1/ingest/$AGENT_TOKEN" -d '{
 SESSION=$(wait_ok "agent session" "api '$BASE/api/v1/agent/sessions' | jq -re '.data.items[0].id'")
 STATE=$(api "$BASE/api/v1/agent/sessions/$SESSION" | jq -r .data.state)
 [ "$STATE" = "waiting_permission" ] || die "session state=$STATE"
+# outbox 异步投递：确认提示行通知真正落到终端后才继续（避免只验会话不验投递）
+wait_ok "agent notification with confirm hint" "grep -q '待人工确认' '$WORK/receiver.log'"
 cok "会话 $SESSION 进入 waiting_permission（通知已带「回复 ok <ID> 确认」提示行）"
 api -X POST "$BASE/api/v1/agent/sessions/$SESSION/confirm" -d '{"action": "approve"}' >/dev/null
 ACK=$(wait_ok "agent ack" "api '$BASE/api/v1/ingest/$AGENT_TOKEN/agent/ack?session_id=demo-session-1' | jq -ce '.data.ack.action'")
