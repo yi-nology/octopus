@@ -286,3 +286,105 @@ func firstLineOf(s string) string {
 	}
 	return strings.TrimSpace(s)
 }
+
+// ---- 国产三件套入站方言（载荷形状与其出站 webhook 完全一致，工具零改造） ----
+
+func (h *Handler) ingestDingtalk(ctx context.Context, c *app.RequestContext) {
+	h.serveRobot(ctx, c, "dingtalk")
+}
+func (h *Handler) ingestWecom(ctx context.Context, c *app.RequestContext) {
+	h.serveRobot(ctx, c, "wecom")
+}
+func (h *Handler) ingestFeishu(ctx context.Context, c *app.RequestContext) {
+	h.serveRobot(ctx, c, "feishu")
+}
+
+func (h *Handler) serveRobot(ctx context.Context, c *app.RequestContext, source string) {
+	ev, err := translateRobot(c, source)
+	if err != nil {
+		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
+		return
+	}
+	h.serveEvent(ctx, c, ev)
+}
+
+// translateRobot 钉钉/企微/飞书三种自定义机器人载荷 → 统一 Event。
+// 已知 msgtype 抽正文；未知类型整包 JSON 作为 message（不丢内容）。
+func translateRobot(c *app.RequestContext, source string) (domain.Event, error) {
+	raw := c.Request.Body()
+	if len(raw) == 0 {
+		return domain.Event{}, fmt.Errorf("empty payload")
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return domain.Event{}, fmt.Errorf("invalid %s payload: %w", source, err)
+	}
+
+	msgType := anyToString(m["msgtype"])
+	if msgType == "" {
+		msgType = anyToString(m["msg_type"]) // 飞书用 msg_type
+	}
+	title, message := "", ""
+	switch source {
+	case "dingtalk":
+		switch msgType {
+		case "text":
+			message = nestedString(m, "text", "content")
+		case "markdown":
+			title = nestedString(m, "markdown", "title")
+			message = nestedString(m, "markdown", "text")
+		}
+	case "wecom":
+		switch msgType {
+		case "text":
+			message = nestedString(m, "text", "content")
+		case "markdown":
+			message = nestedString(m, "markdown", "content")
+		}
+	case "feishu":
+		if msgType == "text" {
+			message = nestedString(m, "content", "text")
+		}
+	}
+	if strings.TrimSpace(message) == "" {
+		// 未知 msgType（interactive/post/actionCard…）：整包透传为正文
+		message = string(raw)
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = firstLineOf(message)
+	}
+	if title == "" {
+		title = source
+	}
+
+	labels := map[string]string{"robot": source}
+	if msgType != "" {
+		labels["msg_type"] = msgType
+	}
+	vars := map[string]string{
+		"title": title, "message": message,
+		"status": string(domain.StatusFiring), "severity": "info",
+		"msg_type": msgType,
+	}
+	return domain.Event{
+		Source: source, Status: domain.StatusFiring, Severity: "info", Title: title,
+		Labels: labels, Vars: vars,
+		DefaultTemplate: domain.DefaultEventTemplate,
+	}, nil
+}
+
+func nestedString(m map[string]any, keys ...string) string {
+	cur := any(m)
+	for _, k := range keys {
+		obj, ok := cur.(map[string]any)
+		if !ok {
+			return ""
+		}
+		cur = obj[k]
+	}
+	if s, ok := cur.(string); ok {
+		return s
+	}
+	return ""
+}

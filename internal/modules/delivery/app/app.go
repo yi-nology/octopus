@@ -55,6 +55,21 @@ type App struct {
 	ids       id.Generator
 	clock     clock.Clock
 	policy    domain.RetryPolicy
+	terminal  port.TerminalHook
+}
+
+// WithTerminalHook 挂投递终态回调（callback 模块；nil 安全）。
+func (a *App) WithTerminalHook(h port.TerminalHook) *App {
+	a.terminal = h
+	return a
+}
+
+// notifyTerminal 终态通知：hook 内部自行吞错，此处仅防 nil。
+func (a *App) notifyTerminal(ctx context.Context, j *domain.Job) {
+	if a.terminal == nil {
+		return
+	}
+	a.terminal.OnSendTerminal(ctx, j)
 }
 
 func New(jobs port.JobRepository, attempts port.AttemptRepository, channels channelport.Reader,
@@ -144,10 +159,20 @@ func (a *App) ProcessJob(ctx context.Context, id uint64) error {
 		truncate(res.Body, 2048), code, msg, start, finish))
 
 	if ok {
-		return a.jobs.MarkSucceeded(ctx, j.ID, finish)
+		if err := a.jobs.MarkSucceeded(ctx, j.ID, finish); err != nil {
+			return err
+		}
+		j.Status = domain.JobSucceeded
+		a.notifyTerminal(ctx, j)
+		return nil
 	}
 	if !retryable || j.AttemptCount >= j.MaxAttempts {
-		return a.jobs.MarkFailed(ctx, j.ID, finish, code, msg)
+		if err := a.jobs.MarkFailed(ctx, j.ID, finish, code, msg); err != nil {
+			return err
+		}
+		j.Status = domain.JobFailed
+		a.notifyTerminal(ctx, j)
+		return nil
 	}
 	next := finish.Add(a.policy.Delay(j.AttemptCount, res.RetryAfter))
 	return a.jobs.ScheduleRetry(ctx, j.ID, next, code, msg)
@@ -189,7 +214,12 @@ func (a *App) fail(ctx context.Context, j *domain.Job, code, msg string) error {
 	now := a.clock.Now()
 	_ = a.attempts.CreateAttempt(ctx, domain.NewAttempt(j.ID, attemptNo(j), domain.AttemptFailed, 0, 0,
 		"", code, msg, now, now))
-	return a.jobs.MarkFailed(ctx, j.ID, now, code, msg)
+	if err := a.jobs.MarkFailed(ctx, j.ID, now, code, msg); err != nil {
+		return err
+	}
+	j.Status = domain.JobFailed
+	a.notifyTerminal(ctx, j)
+	return nil
 }
 
 func classify(err error, res port.Result) (code, msg string, retryable bool) {

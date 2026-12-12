@@ -42,12 +42,20 @@
    - auth skip 前缀用 `/api/v1/ingest/` + `/api/v1/ingest-`（**不能**用
      `/api/v1/ingest`——会吞掉 `/api/v1/ingests` 管理面，已加回归测试）。
 
-## Phase 2（下一步）
+## Phase 2
 
-1. **内置 cron 定时通知**：`schedules` 表（cron 表达式 + 模板 + 通道 + 变量）+
-   进程内调度 worker + CRUD API + 管理台页。取代 v1 对 zeus task 的外挂依赖。
+1. ~~**内置 cron 定时通知**~~ —— **已评估并移出范围（2026-12-12）**，理由：
+   - **调度已有出口**：`generic` 事件源让任意调度器（zeus task、crontab、
+     GitHub Actions、k8s CronJob）`POST /api/v1/ingest/{token}` 即可触发完整
+     通知管线（模板/规则/去重/投递），"定时"是调度器的事，通知平台只管"到点发什么"；
+   - **周期聚合已内置**：digest worker（hourly）覆盖最常见的定时通知形态；
+   - **架构延续 v1 的刻意决策**：调度委托 zeus task（cron+重试+失败告警闭环），
+     octopus 内置第二套调度器 = 两处维护排期、时区/DST/错过补偿/多实例抢占
+     全部翻倍，且与 zeus 的失败告警闭环重复；
+   - 结论：**不内置 cron**；文档化"bring-your-own scheduler"模式，真实需求出现
+     再评估（届时也应先做成 ingest 的轻量封装而非独立调度引擎）。
 2. **出站事件 webhook**：投递终态（succeeded/failed）POST 到集成方回调 URL
-   （含重试语义与 HMAC 签名），让 octopus 反向集成 CI/工单系统。
+   （HMAC-SHA256 签名 + 重试语义），让 octopus 反向集成 CI/工单系统。
 3. 方言扩展：飞书/钉钉/企微群机器人入站方言（大量国产工具按这三种 webhook 推送）。
 
 ## Phase 3（ backlog ）

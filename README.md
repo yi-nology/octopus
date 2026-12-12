@@ -30,6 +30,7 @@
 - **P4（已落地）**：集成方 API Key —— `api_keys` 只存 sha256（`ok_` 前缀索引定位），明文仅创建响应返回一次；`X-API-Key`/`Bearer ok_…` 鉴权中间件（先剥伪造 X-Auth 头、常数时间比对、无效/停用同一 401、按 key 令牌桶 429+Retry-After、注入归属人身份、last_used_at 60s 节流回写）；`/api/v1/ext/send/quick` 与 `/api/v1/ext/agent/ack` 使用面。
 - **P5（已落地）**：Vue 3 管理台 —— Dashboard / 通道 / 接入端点 / 模板 / 发送 / 工单 / Agent 会话 / 收件箱 / 订阅 / API 密钥 / Digest / Bot 插件 12 页；通道表单按 bot manifest 动态渲染；产物 `go:embed` 进二进制（`web/dist`），SPA history 回退。
 - **P6/P7（已落地）**：bot 插件扩展到 18 个（slack/discord/dingtalk_bot/kook/qq_official/line/matrix/mattermost/satori + 微信/企微/钉钉/飞书应用消息 + email SMTP）；SMTP 走新增的 `smtp_request` host import 与 `private` 网络能力（内网中继）。P8 追加 `weixin_claw` 与 `wecom_bot`，当前共 21 个。
+- **通用化 Phase 2（已落地）**：**出站回调 webhook**——投递终态（succeeded/failed）反向 POST 到集成方（`X-Octopus-Signature: sha256=HMAC-SHA256(body, secret)`、`X-Octopus-Event`、`X-Octopus-Delivery` 幂等键；5xx/网络 1s/3s 退避重试最多 3 次，4xx 不重试；`allow_loopback` 显式放行内网回调；管理面 `/api/v1/webhooks` CRUD + 一键测试，密钥仅创建时回显）；入站方言扩展**飞书/钉钉/企微**三种自定义机器人载荷（与其出站 webhook 同形，工具零改造）；**评估结论：不内置 cron**——`generic` 事件源让任意调度器（zeus task/crontab/CI）触发完整管线，digest 已覆盖周期聚合，调度仍归 zeus task（见设计文档）。
 - **通用化 Phase 1（已落地）**：`generic` 通用事件源（任意 JSON/纯文本 → 统一 Event，键序无关指纹）+ 协议方言入站（ntfy PUT/POST、Slack Incoming Webhook——既有生态客户端零改造接入，同 token 同管线）；深测修复：静态资源免身份（standalone 管理台 401）、未知 API 路径统一包络 404、auth skip 前缀精确化。路线图见 `docs/superpowers/specs/2026-12-12-octopus-general-platform-design.md`（Phase 2 = 内置 cron 定时 + 出站回调 webhook）。
 - **P8（已落地）**：双向 bot receive ABI —— `capabilities.receive` + 可选 `bot_receive` 导出（每次携带完整 config），host 为每个通道维护独立收消息实例（发送池隔离、错误退避、trap 重建）；`internal/modules/receive` 自动发现/启停/热更通道循环，IM 指令 `ok/approve|deny|done <ULID>` 接 agent 确认状态机并回执同一通道，普通消息落站内收件箱。真实 receive 插件：`telegram`（getUpdates）、`matrix`（/sync）、`mattermost`（频道 posts 轮询）、`weixin_claw`（iLink getupdates + host state KV 桥接 context_token）、`slack`（conversations.history 轮询）、`wecom_bot`（AIBot WebSocket）。
 
@@ -72,6 +73,12 @@ curl -s localhost:8080/api/v1/bots | jq
 | POST | `/api/v1/ingest/{token}` | **免身份**推入（Alertmanager webhook 指向这里），202 |
 | PUT/POST | `/api/v1/ingest-ntfy/{token}` | **ntfy 方言**（base-url+topic=token，原生 ntfy 客户端零改造），202 |
 | POST | `/api/v1/ingest-slack/{token}` | **Slack Incoming Webhook 方言**（URL 直接替换），202 |
+| POST | `/api/v1/ingest-dingtalk/{token}` | **钉钉机器人方言**（msgtype/text/markdown 同形载荷），202 |
+| POST | `/api/v1/ingest-wecom/{token}` | **企微群机器人方言**（同上），202 |
+| POST | `/api/v1/ingest-feishu/{token}` | **飞书机器人方言**（msg_type/text 同形载荷），202 |
+| GET/POST | `/api/v1/webhooks` | 出站回调订阅：列表 / 创建（签名密钥仅回显一次） |
+| PATCH/DELETE | `/api/v1/webhooks/{id}` | 更新（可轮换密钥）/ 删除 |
+| POST | `/api/v1/webhooks/{id}/test` | 发送 `send.test` 事件验证连通性 |
 | GET | `/api/v1/tickets` | 告警工单列表（status/source/ingest_id 过滤） |
 | GET | `/api/v1/tickets/{id}` | 工单详情 |
 | POST | `/api/v1/tickets/{id}/resolve` | 手动关单 |

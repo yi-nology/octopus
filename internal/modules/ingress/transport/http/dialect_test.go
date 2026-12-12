@@ -130,3 +130,47 @@ func TestTranslateSlackTextAndBlocks(t *testing.T) {
 	require.Equal(t, "block text", ev2.Vars["message"])
 	require.Equal(t, "Slack", ev2.Title)
 }
+
+func TestRobotDialectsEndToEnd(t *testing.T) {
+	h := newHarness(t, 120, 20)
+	token := createIngest(t, h)
+
+	cases := []struct {
+		path, body string
+		wantSource string
+		wantTitle  string
+	}{
+		{"/api/v1/ingest-dingtalk/", `{"msgtype":"text","text":{"content":"磁盘 95%"}}`, "dingtalk", "磁盘 95%"},
+		{"/api/v1/ingest-dingtalk/", `{"msgtype":"markdown","markdown":{"title":"发布通知","text":"v1 上线"}}`, "dingtalk", "发布通知"},
+		{"/api/v1/ingest-wecom/", `{"msgtype":"markdown","markdown":{"content":"企微告警正文"}}`, "wecom", "企微告警正文"},
+		{"/api/v1/ingest-feishu/", `{"msg_type":"text","content":{"text":"飞书消息"}}`, "feishu", "飞书消息"},
+		// 未知类型整包透传，不丢内容
+		{"/api/v1/ingest-feishu/", `{"msg_type":"interactive","card":{"elements":[]}}`, "feishu", ""},
+	}
+	for _, tc := range cases {
+		resp := performJSON(t, h.h, "POST", tc.path+token, tc.body)
+		require.Equal(t, 202, resp.Code, tc.path+" "+resp.Body.String())
+	}
+}
+
+func TestTranslateRobotExtractsText(t *testing.T) {
+	c := app.NewContext(0)
+	c.Request.SetBody([]byte(`{"msgtype":"text","text":{"content":"hello from robot"}}`))
+	ev, err := translateRobot(c, "dingtalk")
+	require.NoError(t, err)
+	require.Equal(t, "dingtalk", ev.Source)
+	require.Equal(t, "hello from robot", ev.Vars["message"])
+	require.Equal(t, "hello from robot", ev.Title)
+	require.Equal(t, "text", ev.Labels["msg_type"])
+
+	// 未知类型 → 整包 JSON 作为正文（不丢）
+	c2 := app.NewContext(0)
+	c2.Request.SetBody([]byte(`{"msgtype":"actionCard","actionCard":{"btns":[]}}`))
+	ev2, err := translateRobot(c2, "wecom")
+	require.NoError(t, err)
+	require.Contains(t, ev2.Vars["message"], "actionCard")
+
+	// 空体 → 400 语义
+	_, err = translateRobot(app.NewContext(0), "feishu")
+	require.Error(t, err)
+}

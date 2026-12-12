@@ -24,6 +24,9 @@ import (
 	apikeyapp "github.com/yi-nology/octopus/internal/modules/apikey/app"
 	apikeyhttp "github.com/yi-nology/octopus/internal/modules/apikey/transport/http"
 	apikeymiddleware "github.com/yi-nology/octopus/internal/modules/apikey/transport/middleware"
+	callbackmysql "github.com/yi-nology/octopus/internal/modules/callback/adapter/mysql"
+	callbackapp "github.com/yi-nology/octopus/internal/modules/callback/app"
+	callbackhttp "github.com/yi-nology/octopus/internal/modules/callback/transport/http"
 	channelmysql "github.com/yi-nology/octopus/internal/modules/channel/adapter/mysql"
 	channelsecretx "github.com/yi-nology/octopus/internal/modules/channel/adapter/secretx"
 	channelwasm "github.com/yi-nology/octopus/internal/modules/channel/adapter/wasm"
@@ -144,6 +147,10 @@ func main() {
 		keyedlimiter.WithMaxEntries(10000, 60), keyedlimiter.WithIdleTTL(10*time.Minute))
 	apiKeyMW := apikeymiddleware.New(apikeyApp, apiKeyLimiter)
 
+	// 出站事件回调：投递终态反向通知（best-effort + HMAC 签名）
+	callbackApp := callbackapp.New(callbackmysql.NewRepository(db), cipher, channelApp, id.NewULID(), clock.System{})
+	deliveryApp.WithTerminalHook(callbackApp)
+
 	h := httpserver.New(cfg.Server)
 	h.Use(auth.Middleware(cfg.Auth))
 	h.Use(mwmetrics.NewPrometheusMetrics(mwmetrics.PrometheusConfig{
@@ -159,6 +166,7 @@ func main() {
 	inboxhttp.New(inboxApp).Register(h)
 	subscriberhttp.New(subscriberApp).Register(h)
 	apikeyhttp.New(apikeyApp).Register(h)
+	callbackhttp.New(callbackApp).Register(h)
 	exthttp.New(deliveryApp, agentApp, apiKeyMW).Register(h)
 
 	// SPA 托管（NoRoute 语义：所有未匹配路径回 index.html；API 路径不受影响）

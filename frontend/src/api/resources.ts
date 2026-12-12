@@ -196,6 +196,27 @@ export const apikeysApi = {
   delete: (id: string) => api.delete<void>(`/api/v1/apikeys/${id}`),
 }
 
+export interface OutboundWebhook {
+  id: string
+  url: string
+  on_success: boolean
+  on_failure: boolean
+  allow_loopback: boolean
+  enabled: boolean
+  has_secret: boolean
+  created_at: string
+  updated_at: string
+}
+
+export const webhooksApi = {
+  list: (params?: Record<string, unknown>) => api.get<Page<OutboundWebhook>>('/api/v1/webhooks' + qs(params)),
+  create: (body: { url: string; on_success: boolean; on_failure: boolean; allow_loopback?: boolean; secret?: string }) =>
+    api.post<{ webhook: OutboundWebhook; secret: string }>('/api/v1/webhooks', body),
+  update: (id: string, body: Partial<OutboundWebhook>) => api.patch<OutboundWebhook>(`/api/v1/webhooks/${id}`, body),
+  delete: (id: string) => api.delete<void>(`/api/v1/webhooks/${id}`),
+  test: (id: string) => api.post<{ upstream_status: number; ok: boolean }>(`/api/v1/webhooks/${id}/test`, {}),
+}
+
 export interface DigestConfig {
   id: string
   name: string

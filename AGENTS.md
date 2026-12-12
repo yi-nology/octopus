@@ -39,6 +39,7 @@ internal/modules/inbox      inbox items / digest configs / digest worker
 internal/modules/subscriber    subscriber preferences / quiet window / subscriber->channel resolve
 internal/modules/apikey     API keys (sha256-only storage) / APIKeyAuth middleware / management API
 internal/modules/ext           integrator surface: /api/v1/ext/send/quick + /ext/agent/ack
+internal/modules/callback   outbound delivery webhooks: HMAC-signed terminal-event callbacks
 internal/modules/receive     bidirectional bot receive loops / IM commands / inbox recording
 frontend                       Vue3+TS+Vite admin SPA; pnpm only (no npm); build -> ../web/dist
 web                            go:embed of frontend dist; served via spa.NoRoute handler
@@ -169,6 +170,10 @@ imports `modules`; bot plugins never import `internal/...`.
 
 ## Ingress（P1）
 
+- Robot dialects reuse their platforms' outbound payload shapes verbatim so
+  existing tools point at octopus unchanged: `/api/v1/ingest-dingtalk|wecom|
+  feishu/{token}` (text/markdown extracted, unknown msgType passed through as
+  the message body).
 - Sources: `prometheus` / `zeus` / `agent` parsers plus `generic` (any JSON
   object or plain text → unified Event, fingerprint = sha256(title,message,
   labels) so dedup windows work). Dialect wire formats translate at the
@@ -232,6 +237,20 @@ instance is destroyed). Pointer/length is `(ptr<<32)|len`.
   weixin_claw + wecom_bot + lanxin (21 total; in-instance token cache with 300s early expiry; SMTP
   guard = checkHost with an explicit "private" capability for internal relays).
   P8 also added host WebSocket imports for the wecom AIBot connection.
+
+## Outbound callbacks（出站回调）
+
+- `outbound_webhooks`（迁移 `20261212_10_callback`）：owner + url + 加密密钥
+  （secretx，明文仅创建/轮换回显一次）+ on_success/on_failure/allow_loopback/enabled。
+- 投递终态（delivery `WithTerminalHook`）→ `OnSendTerminal` 异步分发：
+  best-effort，失败只记日志，绝不影响投递结果。
+- 请求头：`X-Octopus-Event`（send.succeeded/send.failed/send.test）、
+  `X-Octopus-Signature: sha256=HMAC-SHA256(body, secret)`、
+  `X-Octopus-Delivery`（ULID，集成方幂等键）。
+- 重试：5xx/网络 1s、3s 退避最多 3 次；**4xx 不重试**（集成方语义错误）。
+- SSRF：复用 `wasm.OutboundClient`（连接层逐 IP 校验；回环/内网需
+  `allow_loopback` 显式开启，与 webhook bot 同语义）。
+- 管理面 `/api/v1/webhooks`（非 admin 仅本人，admin 全量）。
 
 ## Conventions
 

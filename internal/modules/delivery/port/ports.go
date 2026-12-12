@@ -36,6 +36,11 @@ type JobRepository interface {
 	RequeueStale(ctx context.Context, before time.Time) (int64, error)
 }
 
+// TerminalHook 投递终态钩子（callback 模块实现）：失败只记日志，不影响投递结果。
+type TerminalHook interface {
+	OnSendTerminal(ctx context.Context, job *domain.Job)
+}
+
 type AttemptRepository interface {
 	CreateAttempt(ctx context.Context, a *domain.Attempt) error
 	ListByJobID(ctx context.Context, jobID uint64) ([]*domain.Attempt, error)

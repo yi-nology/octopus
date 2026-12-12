@@ -12,6 +12,7 @@ const routes = [
   { path: '/subscribers', name: 'subscribers', component: () => import('./views/Subscribers.vue') },
   { path: '/apikeys', name: 'apikeys', component: () => import('./views/ApiKeys.vue') },
   { path: '/digests', name: 'digests', component: () => import('./views/Digests.vue') },
+  { path: '/webhooks', name: 'webhooks', component: () => import('./views/Webhooks.vue') },
   { path: '/bots', name: 'bots', component: () => import('./views/Bots.vue') },
   { path: '/settings', name: 'settings', component: () => import('./views/Settings.vue') },
 ]

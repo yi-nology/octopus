@@ -5,6 +5,7 @@ import (
 
 	agentmysql "github.com/yi-nology/octopus/internal/modules/agent/adapter/mysql"
 	apikeymysql "github.com/yi-nology/octopus/internal/modules/apikey/adapter/mysql"
+	callbackmysql "github.com/yi-nology/octopus/internal/modules/callback/adapter/mysql"
 	channelmysql "github.com/yi-nology/octopus/internal/modules/channel/adapter/mysql"
 	deliverymysql "github.com/yi-nology/octopus/internal/modules/delivery/adapter/mysql"
 	inboxmysql "github.com/yi-nology/octopus/internal/modules/inbox/adapter/mysql"
@@ -23,5 +24,6 @@ func All() []*gormigrate.Migration {
 	out = append(out, subscribermysql.Migrations()...)
 	out = append(out, inboxmysql.Migrations()...)
 	out = append(out, apikeymysql.Migrations()...)
+	out = append(out, callbackmysql.Migrations()...)
 	return out
 }
