@@ -13,6 +13,8 @@ export default defineConfig({
   },
   build: {
     outDir: '../web/dist',
-    emptyOutDir: true,
+    // 不清空目录：emptyOutDir 会物理删除 .gitkeep（web/dist 仅留它做 go:embed 锚点），
+    // 旧 hash 产物残留无害（gitignored，Docker 阶段从干净上下文构建）
+    emptyOutDir: false,
   },
 })
