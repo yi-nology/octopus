@@ -26,7 +26,24 @@ func (h *Handler) Register(r *server.Hertz) {
 	r.GET("/api/v1/templates/:id", h.get)
 	r.PATCH("/api/v1/templates/:id", h.update)
 	r.DELETE("/api/v1/templates/:id", h.archive)
+	r.GET("/api/v1/templates/:id/export", h.exportTpl)
 	r.POST("/api/v1/templates/preview", h.preview)
+}
+
+// exportTpl 模板导出：回完整对象（含 content/variables），前端下载为 JSON。
+func (h *Handler) exportTpl(ctx context.Context, c *app.RequestContext) {
+	id := auth.From(c)
+	owner := id.UserID
+	if id.IsAdmin {
+		owner = ""
+	}
+	dto, err := h.app.ExportTemplate(ctx, owner, c.Param("id"))
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	c.Header("Content-Disposition", `attachment; filename="template-`+dto.ID+`.json"`)
+	httpserver.OK(c, map[string]any{"template": dto})
 }
 
 type previewRequest struct {

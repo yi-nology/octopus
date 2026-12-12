@@ -171,6 +171,9 @@ imports `modules`; bot plugins never import `internal/...`.
 
 ## Ingress（P1）
 
+- ntfy JSON 发布体的 `actions`（http/view）渲染进正文 `🔔 Actions:` 行 +
+  整段 JSON 透进 `vars.actions`（broadcast 等未知类型跳过）；header 形态的
+  Actions 暂不解析（文档注明）。
 - Robot dialects reuse their platforms' outbound payload shapes verbatim so
   existing tools point at octopus unchanged: `/api/v1/ingest-dingtalk|wecom|
   feishu/{token}` (text/markdown extracted, unknown msgType passed through as
@@ -245,8 +248,10 @@ instance is destroyed). Pointer/length is `(ptr<<32)|len`.
   单附件 ≤5MiB——投递时 base64 进 `send_jobs.payload` 的 metadata，guest HTTP
   出站 8MiB 上限留余量；上传 multipart 字段 `file`。
 - 消费链路：`sends`/`sends/quick` 的 `media_id` → `delivery.WithMediaResolver`
-  → payload `metadata.media_base64/media_name/media_content_type` → bot Send 读取
-  （telegram `sendPhoto` multipart；钉钉 `image` base64+md5，md5=原始字节）。
+  → payload `metadata.media_base64/media_name/media_content_type` → bot Send 读取：
+  telegram `sendPhoto`（手工 multipart）、钉钉/企微群机器人 `image`（base64+md5，
+  md5=原始字节）、飞书应用（`im/v1/images?type=message` 素材上传 → `image_key`
+  → img 消息 content 为 JSON 字符串）。无 webhook 的 AIBot 通道带媒体 → 400 明确报错。
 - 下载安全：`Content-Disposition: attachment` + `nosniff`，html/svg 强制
   `application/octet-stream`（防存储型 XSS）；owner scope（admin 全量）。
 - Hertz 请求体上限已提到 8MiB（`WithMaxRequestBodySize`）。

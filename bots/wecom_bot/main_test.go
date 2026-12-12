@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/md5"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -76,4 +78,34 @@ func TestWecomBotValidate(t *testing.T) {
 	require.NoError(t, (&wecomBot{}).Validate(map[string]any{"bot_id": "b", "bot_secret": "s"}))
 	require.Error(t, (&wecomBot{}).Validate(map[string]any{}))
 	require.Error(t, (&wecomBot{}).Validate(map[string]any{"bot_id": "b"}))
+}
+
+func TestWecomBotSendMediaImage(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`{"errcode":0,"errmsg":"ok"}`))
+	}))
+	defer srv.Close()
+
+	_, err := wecomBot{}.Send(context.Background(), bot.SendRequest{
+		Config: map[string]any{"webhook_url": srv.URL},
+		Message: bot.Message{Metadata: map[string]any{
+			"media_base64": base64.StdEncoding.EncodeToString([]byte("img")),
+		}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "image", body["msgtype"])
+	img := body["image"].(map[string]any)
+	require.Equal(t, base64.StdEncoding.EncodeToString([]byte("img")), img["base64"])
+	sum := md5.Sum([]byte("img"))
+	require.Equal(t, hex.EncodeToString(sum[:]), img["md5"])
+}
+
+func TestWecomBotMediaWithoutWebhookErrors(t *testing.T) {
+	_, err := wecomBot{}.Send(context.Background(), bot.SendRequest{
+		Config:  map[string]any{"bot_id": "b", "bot_secret": "s"},
+		Message: bot.Message{Metadata: map[string]any{"media_base64": "aW1n"}},
+	})
+	require.ErrorContains(t, err, "webhook_url")
 }

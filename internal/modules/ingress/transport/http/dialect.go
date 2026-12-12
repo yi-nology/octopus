@@ -70,6 +70,17 @@ func (h *Handler) ingestSlack(ctx context.Context, c *app.RequestContext) {
 	h.serveEvent(ctx, c, ev)
 }
 
+// ntfyAction JSON 发布体里的动作（http/view 两类）。
+type ntfyAction struct {
+	Type    string            `json:"type"`
+	Label   string            `json:"label"`
+	URL     string            `json:"url"`
+	Method  string            `json:"method"`
+	Body    string            `json:"body"`
+	Headers map[string]string `json:"headers"`
+	Clear   bool              `json:"clear"`
+}
+
 // translateNtfy 头（Title/X-Title、Priority/X-Priority、Tags/X-Tags、Click）+
 // 纯文本体；Content-Type 为 JSON 时按 ntfy JSON 发布格式解析（头作回退）。
 func translateNtfy(c *app.RequestContext) (domain.Event, error) {
@@ -79,15 +90,17 @@ func translateNtfy(c *app.RequestContext) (domain.Event, error) {
 	click := headerAny(c, "X-Click", "Click")
 	message := string(c.Request.Body())
 	status := domain.StatusFiring
+	var actions []ntfyAction
 
 	if strings.Contains(string(c.GetHeader("Content-Type")), "json") {
 		var p struct {
-			Title    string `json:"title"`
-			Message  string `json:"message"`
-			Priority any    `json:"priority"` // ntfy 允许数字或字符串
-			Tags     any    `json:"tags"`
-			Click    string `json:"click"`
-			Status   string `json:"status"` // 扩展：resolved/ok 关闭恢复语义
+			Title    string       `json:"title"`
+			Message  string       `json:"message"`
+			Priority any          `json:"priority"` // ntfy 允许数字或字符串
+			Tags     any          `json:"tags"`
+			Click    string       `json:"click"`
+			Status   string       `json:"status"` // 扩展：resolved/ok 关闭恢复语义
+			Actions  []ntfyAction `json:"actions"`
 		}
 		if err := json.Unmarshal(c.Request.Body(), &p); err != nil {
 			return domain.Event{}, fmt.Errorf("invalid ntfy json payload: %w", err)
@@ -111,6 +124,7 @@ func translateNtfy(c *app.RequestContext) (domain.Event, error) {
 		case "resolved", "ok", "success", "closed":
 			status = domain.StatusResolved
 		}
+		actions = p.Actions
 	}
 
 	message = strings.TrimSpace(message)
@@ -119,6 +133,38 @@ func translateNtfy(c *app.RequestContext) (domain.Event, error) {
 	}
 	if title == "" {
 		title = firstLineOf(message)
+	}
+	// Actions：渲染进正文（纯文本通道可点/可复制），同时整段 JSON 透进 vars 供模板使用
+	varsActions := ""
+	if len(actions) > 0 {
+		rendered := make([]ntfyAction, 0, len(actions))
+		var sb strings.Builder
+		sb.WriteString("\n\n🔔 Actions:")
+		for _, a := range actions {
+			if a.Type != "" && a.Type != "http" && a.Type != "view" {
+				continue
+			}
+			rendered = append(rendered, a)
+			label := a.Label
+			if label == "" {
+				label = a.URL
+			}
+			method := strings.ToUpper(a.Method)
+			if a.Type == "view" || method == "" {
+				method = "GET"
+			}
+			line := fmt.Sprintf("- %s %s %s", method, label, a.URL)
+			if a.Body != "" {
+				line += " (body: " + a.Body + ")"
+			}
+			sb.WriteString("\n" + line)
+		}
+		if len(rendered) > 0 {
+			message += sb.String()
+			if raw, err := json.Marshal(rendered); err == nil {
+				varsActions = string(raw)
+			}
+		}
 	}
 	tags := splitTags(tagsRaw)
 	severity := ntfySeverity(priority, tags)
@@ -147,6 +193,9 @@ func translateNtfy(c *app.RequestContext) (domain.Event, error) {
 	}
 	if click != "" {
 		vars["click"] = click
+	}
+	if varsActions != "" {
+		vars["actions"] = varsActions
 	}
 
 	return domain.Event{

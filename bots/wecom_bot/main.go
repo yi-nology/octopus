@@ -374,6 +374,31 @@ func (wecomBot) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse
 	msgType, _ := req.Config["msg_type"].(string)
 	botID, secret, _ := wecomCredentials(req.Config)
 
+	// 媒体附件：群机器人图片（base64+md5，与钉钉同构）；AIBot 会话只支持 text/markdown
+	if b64, _ := req.Message.Metadata["media_base64"].(string); b64 != "" {
+		if strings.TrimSpace(webhook) == "" {
+			return bot.SendResponse{}, fmt.Errorf("media requires webhook_url (aibot reply is text/markdown only)")
+		}
+		raw, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			return bot.SendResponse{}, fmt.Errorf("invalid media_base64: %w", err)
+		}
+		sum := md5.Sum(raw)
+		mediaBody, _ := json.Marshal(map[string]any{
+			"msgtype": "image",
+			"image":   map[string]string{"base64": b64, "md5": hex.EncodeToString(sum[:])},
+		})
+		resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
+			Method: http.MethodPost, URL: webhook,
+			Headers: map[string]string{"Content-Type": "application/json"},
+			Body:    mediaBody,
+		})
+		if err != nil {
+			return bot.SendResponse{}, err
+		}
+		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+	}
+
 	// AIBot 回执优先：有活跃 WS 会话时按最近回调 req_id 回复
 	if botID != "" && secret != "" {
 		if hs, ok := bot.StateGet(wsKey(botID)); ok && hs != "" {

@@ -60,6 +60,7 @@ export const templatesApi = {
   create: (body: Partial<Template>) => api.post<Template>('/api/v1/templates', body),
   update: (id: string, body: Partial<Template>) => api.patch<Template>(`/api/v1/templates/${id}`, body),
   archive: (id: string) => api.delete<void>(`/api/v1/templates/${id}`),
+  export: (id: string) => api.get<{ template: Template }>(`/api/v1/templates/${id}/export`),
   preview: (body: { content: string; values?: Record<string, unknown> }) =>
     api.post<{ rendered: string }>('/api/v1/templates/preview', body),
 }

@@ -68,8 +68,10 @@
 - ✅ **模板预览 API**：`POST /api/v1/templates/preview`（不落库不投递；
   纯 text/template 无 FuncMap + missingkey=error，任意登录用户安全）+
   模板编辑器预览面板。
-- 剩余：飞书/企微图片 media（各自需素材上传 API）、通知模板市场/导入导出、
-  ntfy Actions 完整语义、更多通道的 media 消费。
+- ✅ **同批追加**：企微群机器人图片 media（base64+md5）、飞书应用图片 media
+  （素材上传 → image_key）、ntfy Actions（http/view → 正文可点行 +
+  `vars.actions`）、模板导出/导入（export 下载 + create 回填，重名 409）。
+- 剩余：通知模板市场在线分享、更多通道 media（slack/discord 附件上传协议）。
 
 ## 验收（Phase 1）
 

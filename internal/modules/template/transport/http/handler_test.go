@@ -103,3 +103,25 @@ func TestTemplatePreview(t *testing.T) {
 	resp = performJSON(t, h, "GET", "/api/v1/templates/01NOPE", "")
 	require.Equal(t, 404, resp.Code, resp.Body.String())
 }
+
+func TestTemplateExport(t *testing.T) {
+	h := newTestHandler(t)
+
+	resp := performJSON(t, h, "POST", "/api/v1/templates",
+		`{"name":"export-me","content":"hi {{.name}}","variables":["name"]}`)
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	var created struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+
+	resp = performJSON(t, h, "GET", "/api/v1/templates/"+created.Data.ID+"/export", "")
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), "hi {{.name}}")
+	require.Contains(t, string(resp.Header().Peek("Content-Disposition")), "attachment")
+
+	resp = performJSON(t, h, "GET", "/api/v1/templates/01MISSING/export", "")
+	require.Equal(t, 404, resp.Code, resp.Body.String())
+}

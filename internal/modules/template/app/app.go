@@ -153,6 +153,16 @@ func (a *App) Preview(ctx context.Context, cmd PreviewCommand) (string, error) {
 	return a.RenderText(ctx, cmd.Content, cmd.Values)
 }
 
+// ExportTemplate 导出模板（含 content/variables；模板市场/备份用）。
+// 导入即现有 CreateTemplate（校验 + 重名 409），前端负责文件选择与回填。
+func (a *App) ExportTemplate(ctx context.Context, ownerID, publicID string) (*TemplateDTO, error) {
+	tpl, err := a.repo.GetByPublicID(ctx, ownerID, publicID)
+	if err != nil {
+		return nil, err
+	}
+	return toTemplateDTO(tpl), nil
+}
+
 // RenderText 直接渲染给定模板文本（无 owner scope、无变量声明校验），
 // 供 ingress 默认模板等平台侧内容使用。
 func (a *App) RenderText(_ context.Context, content string, vars map[string]any) (string, error) {

@@ -2,14 +2,20 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
+
+// feishuAPIBase 便于测试覆盖（生产默认飞书开放平台）。
+var feishuAPIBase = "https://open.feishu.cn"
 
 type tokenCache struct {
 	mu      sync.Mutex
@@ -71,7 +77,7 @@ func (f *feishuApp) getToken(ctx context.Context, cfg map[string]any) (string, e
 	body, _ := json.Marshal(map[string]any{"app_id": appID, "app_secret": secret})
 	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
 		Method:  http.MethodPost,
-		URL:     "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
+		URL:     feishuAPIBase + "/open-apis/auth/v3/tenant_access_token/internal",
 		Headers: map[string]string{"Content-Type": "application/json"},
 		Body:    body,
 	})
@@ -134,6 +140,43 @@ func (f *feishuApp) Send(ctx context.Context, req bot.SendRequest) (bot.SendResp
 		encoded, _ := json.Marshal(content)
 		msgContent = fmt.Sprintf(`{"text":%s}`, encoded)
 	}
+	// 媒体附件：飞书图片 = 素材上传取 image_key → img 消息（content 为 JSON 字符串）
+	if b64, _ := req.Message.Metadata["media_base64"].(string); b64 != "" {
+		raw, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			return bot.SendResponse{}, fmt.Errorf("invalid media_base64: %w", err)
+		}
+		filename, _ := req.Message.Metadata["media_name"].(string)
+		key, err := f.uploadImage(ctx, token, filename, raw)
+		if err != nil {
+			return bot.SendResponse{}, err
+		}
+		imgContent, _ := json.Marshal(map[string]string{"image_key": key})
+		imgBody, _ := json.Marshal(map[string]any{
+			"receive_id": receiveID, "msg_type": "image", "content": string(imgContent),
+		})
+		imgResp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
+			Method: http.MethodPost,
+			URL:    feishuAPIBase + "/open-apis/im/v1/messages?receive_id_type=" + receiveIDType,
+			Headers: map[string]string{
+				"Content-Type":  "application/json",
+				"Authorization": "Bearer " + token,
+			},
+			Body: imgBody,
+		})
+		if err != nil {
+			return bot.SendResponse{}, err
+		}
+		var imgBiz struct {
+			Code int `json:"code"`
+		}
+		_ = json.Unmarshal(imgResp.Body, &imgBiz)
+		if imgResp.Status < 200 || imgResp.Status >= 300 || imgBiz.Code != 0 {
+			return bot.SendResponse{StatusCode: imgResp.Status, Body: string(imgResp.Body)}, nil
+		}
+		return bot.SendResponse{StatusCode: imgResp.Status, Body: string(imgResp.Body)}, nil
+	}
+
 	body, _ := json.Marshal(map[string]any{
 		"receive_id": receiveID,
 		"msg_type":   msgType,
@@ -141,7 +184,7 @@ func (f *feishuApp) Send(ctx context.Context, req bot.SendRequest) (bot.SendResp
 	})
 	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
 		Method: http.MethodPost,
-		URL:    "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=" + receiveIDType,
+		URL:    feishuAPIBase + "/open-apis/im/v1/messages?receive_id_type=" + receiveIDType,
 		Headers: map[string]string{
 			"Content-Type":  "application/json",
 			"Authorization": "Bearer " + token,
@@ -159,6 +202,54 @@ func (f *feishuApp) Send(ctx context.Context, req bot.SendRequest) (bot.SendResp
 		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
 	}
 	return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+}
+
+// buildMultipart 手工拼 multipart/form-data（飞书素材上传需要 file part）。
+func buildMultipart(fields map[string]string, fileField, filename string, data []byte) ([]byte, string) {
+	boundary := "octopus" + strconv.FormatInt(time.Now().UnixNano(), 16)
+	var b strings.Builder
+	for k, v := range fields {
+		fmt.Fprintf(&b, "--%s\r\nContent-Disposition: form-data; name=%q\r\n\r\n%s\r\n", boundary, k, v)
+	}
+	fmt.Fprintf(&b, "--%s\r\nContent-Disposition: form-data; name=%q; filename=%q\r\nContent-Type: application/octet-stream\r\n\r\n", boundary, fileField, filename)
+	b.Write(data)
+	b.WriteString("\r\n--" + boundary + "--\r\n")
+	return []byte(b.String()), "multipart/form-data; boundary=" + boundary
+}
+
+// uploadImage 上传素材图片，返回 image_key（im/v1/images?type=message）。
+func (f *feishuApp) uploadImage(ctx context.Context, token, filename string, raw []byte) (string, error) {
+	if filename == "" {
+		filename = "image"
+	}
+	body, ctype := buildMultipart(map[string]string{
+		"file_name":  filename,
+		"file_type":  "stream",
+		"image_type": "message",
+	}, "file", filename, raw)
+	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
+		Method:  http.MethodPost,
+		URL:     feishuAPIBase + "/open-apis/im/v1/images?type=message",
+		Headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": ctype},
+		Body:    body,
+	})
+	if err != nil {
+		return "", err
+	}
+	var parsed struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Data struct {
+			ImageKey string `json:"image_key"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(resp.Body, &parsed); err != nil {
+		return "", fmt.Errorf("parse image upload response: %w", err)
+	}
+	if resp.Status < 200 || resp.Status >= 300 || parsed.Code != 0 || parsed.Data.ImageKey == "" {
+		return "", fmt.Errorf("upload image error: status=%d code=%d %s", resp.Status, parsed.Code, parsed.Msg)
+	}
+	return parsed.Data.ImageKey, nil
 }
 
 func init() { bot.Serve(&feishuApp{}) }

@@ -174,3 +174,19 @@ func TestTranslateRobotExtractsText(t *testing.T) {
 	_, err = translateRobot(app.NewContext(0), "feishu")
 	require.Error(t, err)
 }
+
+func TestTranslateNtfyActions(t *testing.T) {
+	c := app.NewContext(0)
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Request.SetBody([]byte(`{"message":"disk 95%","actions":[
+		{"type":"http","label":"Ack","url":"https://ops.example/ack","method":"POST","body":"{}"},
+		{"type":"view","label":"Detail","url":"https://ops.example/d"},
+		{"type":"broadcast","label":"skip","url":"x"}]}`))
+	ev, err := translateNtfy(c)
+	require.NoError(t, err)
+	require.Contains(t, ev.Vars["message"], "🔔 Actions:")
+	require.Contains(t, ev.Vars["message"], "POST Ack https://ops.example/ack")
+	require.Contains(t, ev.Vars["message"], "GET Detail https://ops.example/d")
+	require.NotContains(t, ev.Vars["message"], "broadcast", "未知 action 类型不渲染")
+	require.Contains(t, ev.Vars["actions"], `"type":"http"`, "actions JSON 透进 vars 供模板使用")
+}

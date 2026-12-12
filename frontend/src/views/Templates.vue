@@ -71,6 +71,35 @@ async function preview() {
   }
 }
 
+async function exportTemplate(t: Template) {
+  try {
+    const res = await templatesApi.export(t.id)
+    const blob = new Blob([JSON.stringify(res.template, null, 2)], { type: 'application/json' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${t.name || t.id}.json`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  } catch (e) { showError(e) }
+}
+
+async function importTemplate(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  try {
+    const parsed = JSON.parse(await file.text())
+    await templatesApi.create({
+      name: parsed.name || file.name.replace(/\.json$/, ''),
+      description: parsed.description || '',
+      content: parsed.content || '',
+      variables: Array.isArray(parsed.variables) ? parsed.variables : [],
+    })
+    await load()
+    input.value = ''
+  } catch (err) { showError(err) }
+}
+
 async function archive(t: Template) {
   if (!confirm(`归档模板 ${t.name}？`)) return
   try { await templatesApi.archive(t.id); await load() } catch (e) { showError(e) }
@@ -83,6 +112,7 @@ onMounted(load)
   <h1 class="page-title">消息模板</h1>
   <div class="card">
     <button class="primary" @click="openCreate">新建模板</button>
+    <label class="button" style="margin-left:8px">导入模板 JSON<input type="file" accept="application/json" style="display:none" @change="importTemplate" /></label>
     <table style="margin-top:12px">
       <thead><tr><th>名称</th><th>变量</th><th>版本</th><th>状态</th><th></th></tr></thead>
       <tbody>
@@ -93,6 +123,7 @@ onMounted(load)
           <td><span class="badge" :class="t.status === 'enabled' ? 'ok' : 'warn'">{{ t.status }}</span></td>
           <td>
             <button @click="openEdit(t)">编辑</button>
+            <button @click="exportTemplate(t)">导出</button>
             <button class="danger" @click="archive(t)">归档</button>
           </td>
         </tr>
