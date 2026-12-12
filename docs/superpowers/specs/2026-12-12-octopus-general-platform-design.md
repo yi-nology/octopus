@@ -1,0 +1,65 @@
+# octopus Spec — 通用消息通知平台演进（2026-12-12 起）
+
+参考同类项目（Austin / Novu / ntfy / PrometheusAlert / Keep / message-pusher，
+见 `reference-similar-projects` 调研）后的演进路线。目标：从「告警扇出 + 模板发送」
+升级为**任意事件可推、任意生态可接、任意节奏可发**的通用通知平台。
+
+## 差距分析（octopus 现状 vs 通用平台）
+
+| 能力 | 现状 | 通用平台需要 | 结论 |
+|---|---|---|---|
+| 触发源 | prometheus/zeus/agent 三类解析器 | 任意事件 + 任意客户端 | 缺 generic 与协议方言 |
+| 协议兼容 | 仅自有 JSON | ntfy / Slack webhook 等既有生态零改造接入 | 缺（深度集成点） |
+| 定时发送 | 无（v1 外挂 zeus task） | 内置 cron/周期任务 | **Phase 2** |
+| 出站回调 | 无 | 投递结果 webhook（成功/失败回调集成方） | **Phase 2** |
+| 编排 | first-match 规则 + dedup/escalate | 足够（对标 Novu workflow 的常用面） | ✅ 已有 |
+| 偏好/digest | subscribers + quiet window + digest | 足够 | ✅ 已有 |
+| 双向确认 | IM ok/deny/done + ack 轮询 | 超越同类（agent-notify 仅单向） | ✅ 已有 |
+| 可靠投递 | outbox/重试/熔断/限流/幂等 | 超越同类 | ✅ 已有 |
+
+## Phase 1（本轮已落地）：通用事件 + 协议方言入站
+
+1. **`generic` 事件源**：任意 JSON 对象或纯文本 → 统一 Event。
+   - JSON：`title/subject/name`、`message/body/description/text`、`status`
+     （resolved/ok/success/closed/recovered → 恢复）、`severity`
+     （critical|warning|info，error→warning、crit→critical 归一化）、
+     `labels{}`、`vars{}`，顶层标量字段全部扁平进 vars（模板/expr 可用）；
+   - 纯文本：首行做 title、全文做 message；
+   - 指纹 = sha256(title,message,labels)（键序无关，去重窗口可用）。
+2. **ntfy 方言**：`PUT|POST /api/v1/ingest-ntfy/<token>`
+   - 客户端把 base-url 配成该前缀、topic 配成 token，即用原生 ntfy 客户端/SDK；
+   - 头 `Title/X-Title`、`Priority/X-Priority`（5→critical、4→warning）、
+     `Tags/X-Tags`（rotating_light/fire→critical 覆盖）、`Click`；
+   - 体：纯文本 或 ntfy JSON 发布格式（`{title,message,priority,tags,status}`）。
+3. **Slack 方言**：`POST /api/v1/ingest-slack/<token>`
+   - Incoming Webhook 载荷 `{"text","username","channel"}`，blocks-only 抽取文本块。
+4. **管线归一**：`HandleIngest`（解析）与 `HandleEvent`（方言翻译后）共用同一
+   `handleEvent`（规则/去重/工单/会话/收件箱/模板覆盖全一致）。
+5. **深测修复（同轮）**：
+   - 静态资源（`/`、`/assets/*`、`/openapi.yaml`）不再被全局鉴权拦截
+     （standalone 部署管理台 401 的问题；数据面全部在 `/api/*` 各自强制身份）；
+   - 未知 `/api/*` 路径回统一 JSON 包络 404（原为纯文本）；
+   - auth skip 前缀用 `/api/v1/ingest/` + `/api/v1/ingest-`（**不能**用
+     `/api/v1/ingest`——会吞掉 `/api/v1/ingests` 管理面，已加回归测试）。
+
+## Phase 2（下一步）
+
+1. **内置 cron 定时通知**：`schedules` 表（cron 表达式 + 模板 + 通道 + 变量）+
+   进程内调度 worker + CRUD API + 管理台页。取代 v1 对 zeus task 的外挂依赖。
+2. **出站事件 webhook**：投递终态（succeeded/failed）POST 到集成方回调 URL
+   （含重试语义与 HMAC 签名），让 octopus 反向集成 CI/工单系统。
+3. 方言扩展：飞书/钉钉/企微群机器人入站方言（大量国产工具按这三种 webhook 推送）。
+
+## Phase 3（ backlog ）
+
+- 媒体附件（上传 + 各通道 media 能力透传）
+- 模板测试/预览 API（渲染但不投递）
+- 通知模板市场/导入导出
+- ntfy 其余语义（Actions/Click 跳转已部分映射）
+
+## 验收（Phase 1）
+
+1. 全量门禁全绿（race/vet/staticcheck/govulncheck/gitleaks）。
+2. E2E：generic JSON/plain text → 202 + delivered；ntfy PUT 头+文本、JSON 发布、
+   空消息 400；slack text/blocks/空 400；方言与管理面鉴权回归（401 对照）。
+3. 静态资源免身份、未知 API 路径包络 404（spa_test 固定）。

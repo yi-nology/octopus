@@ -55,6 +55,10 @@ func (h *Handler) Register(r *server.Hertz) {
 	r.DELETE("/api/v1/ingests/:id", h.archive)
 	r.POST("/api/v1/ingests/:id/rotate-token", h.rotateToken)
 	r.POST("/api/v1/ingest/:token", h.ingest)
+	// 协议方言入口（免身份；独立前缀避免与 :token 参数路由冲突）
+	r.POST("/api/v1/ingest-ntfy/:token", h.ingestNtfy)
+	r.PUT("/api/v1/ingest-ntfy/:token", h.ingestNtfy)
+	r.POST("/api/v1/ingest-slack/:token", h.ingestSlack)
 	r.GET("/api/v1/ingest/:token/agent/ack", h.agentAck)
 	r.GET("/api/v1/tickets", h.listTickets)
 	r.GET("/api/v1/tickets/:id", h.getTicket)
@@ -138,19 +142,11 @@ func (h *Handler) rotateToken(ctx context.Context, c *app.RequestContext) {
 
 // ingest 免身份入口：token 即凭证。
 func (h *Handler) ingest(ctx context.Context, c *app.RequestContext) {
-	token := c.Param("token")
-	if h.limiter != nil {
-		if wait, ok := h.limiter.AllowWithRetryAfter(token, 0); !ok {
-			c.Header("Retry-After", strconv.Itoa(wait))
-			httpserver.Fail(c, kerrors.New(kerrors.CodeRateLimited, "ingest rate limited"))
-			return
-		}
-	}
-	body := c.Request.Body()
-	if len(body) > 4<<20 {
-		httpserver.Fail(c, kerrors.New(kerrors.CodeInvalidArgument, "request body too large"))
+	token, ok := h.beginIngest(c)
+	if !ok {
 		return
 	}
+	body := c.Request.Body()
 	res, err := h.app.HandleIngest(ctx, token, c.Query("template_id"), body)
 	if err != nil {
 		httpserver.Fail(c, err)

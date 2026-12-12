@@ -95,7 +95,12 @@ onMounted(() => { load(); loadChannels() })
         <option value="prometheus">prometheus（Alertmanager/Grafana）</option>
         <option value="zeus">zeus 任务告警</option>
         <option value="agent">智能体</option>
+        <option value="generic">通用事件（JSON/文本，任意脚本可推）</option>
       </select>
+      <p v-if="form.source === 'generic'" class="muted" style="margin:4px 0 0;font-size:12px">
+        方言直推（同一 token）：<code>PUT/POST /api/v1/ingest-ntfy/&lt;token&gt;</code>（ntfy 客户端 base-url+topic）、
+        <code>POST /api/v1/ingest-slack/&lt;token&gt;</code>（Slack Incoming Webhook 替换）
+      </p>
     </div>
     <div class="field"><label>默认目标通道（多选）</label>
       <select multiple v-model="form.targets" style="min-height:80px">

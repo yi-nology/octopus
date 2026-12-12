@@ -1,0 +1,288 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/cloudwego/hertz/pkg/app"
+
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/modules/ingress/domain"
+	"github.com/yi-nology/octopus/internal/platform/httpserver"
+)
+
+// 方言入站：让既有生态的客户端零改造指向 octopus。
+//   - ntfy   PUT/POST /api/v1/ingest-ntfy/<token>   （base-url + topic=token 即 ntfy 客户端）
+//   - Slack  POST     /api/v1/ingest-slack/<token>  （Incoming Webhook URL 直接替换）
+// 翻译为统一 Event 后走 HandleEvent（与 /api/v1/ingest/:token 完全同一条管线）。
+
+// beginIngest 免身份入口的公共前置：按 token 限速 + 体长校验。
+// ok=false 时响应已写出。
+func (h *Handler) beginIngest(c *app.RequestContext) (token string, ok bool) {
+	token = c.Param("token")
+	if h.limiter != nil {
+		if wait, allowed := h.limiter.AllowWithRetryAfter(token, 0); !allowed {
+			c.Header("Retry-After", strconv.Itoa(wait))
+			httpserver.Fail(c, kerrors.New(kerrors.CodeRateLimited, "ingest rate limited"))
+			return "", false
+		}
+	}
+	if len(c.Request.Body()) > 4<<20 {
+		httpserver.Fail(c, kerrors.New(kerrors.CodeInvalidArgument, "request body too large"))
+		return "", false
+	}
+	return token, true
+}
+
+func (h *Handler) serveEvent(ctx context.Context, c *app.RequestContext, ev domain.Event) {
+	token, ok := h.beginIngest(c)
+	if !ok {
+		return
+	}
+	res, err := h.app.HandleEvent(ctx, token, c.Query("template_id"), ev)
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.Accepted(c, res)
+}
+
+// ingestNtfy ntfy 发布协议方言（客户端把 base-url 配成本路径前缀、topic 配成 token）。
+func (h *Handler) ingestNtfy(ctx context.Context, c *app.RequestContext) {
+	ev, err := translateNtfy(c)
+	if err != nil {
+		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
+		return
+	}
+	h.serveEvent(ctx, c, ev)
+}
+
+// ingestSlack Slack Incoming Webhook 方言（{"text": ...}，兼容 blocks 纯文本抽取）。
+func (h *Handler) ingestSlack(ctx context.Context, c *app.RequestContext) {
+	ev, err := translateSlack(c)
+	if err != nil {
+		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
+		return
+	}
+	h.serveEvent(ctx, c, ev)
+}
+
+// translateNtfy 头（Title/X-Title、Priority/X-Priority、Tags/X-Tags、Click）+
+// 纯文本体；Content-Type 为 JSON 时按 ntfy JSON 发布格式解析（头作回退）。
+func translateNtfy(c *app.RequestContext) (domain.Event, error) {
+	title := headerAny(c, "X-Title", "Title")
+	priority := headerAny(c, "X-Priority", "Priority")
+	tagsRaw := headerAny(c, "X-Tags", "Tags")
+	click := headerAny(c, "X-Click", "Click")
+	message := string(c.Request.Body())
+	status := domain.StatusFiring
+
+	if strings.Contains(string(c.GetHeader("Content-Type")), "json") {
+		var p struct {
+			Title    string `json:"title"`
+			Message  string `json:"message"`
+			Priority any    `json:"priority"` // ntfy 允许数字或字符串
+			Tags     any    `json:"tags"`
+			Click    string `json:"click"`
+			Status   string `json:"status"` // 扩展：resolved/ok 关闭恢复语义
+		}
+		if err := json.Unmarshal(c.Request.Body(), &p); err != nil {
+			return domain.Event{}, fmt.Errorf("invalid ntfy json payload: %w", err)
+		}
+		if p.Title != "" {
+			title = p.Title
+		}
+		if p.Message != "" {
+			message = p.Message
+		}
+		if p.Priority != nil {
+			priority = anyToString(p.Priority)
+		}
+		if ts := anyToString(p.Tags); ts != "" {
+			tagsRaw = ts
+		}
+		if p.Click != "" {
+			click = p.Click
+		}
+		switch strings.ToLower(p.Status) {
+		case "resolved", "ok", "success", "closed":
+			status = domain.StatusResolved
+		}
+	}
+
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return domain.Event{}, fmt.Errorf("ntfy message is empty")
+	}
+	if title == "" {
+		title = firstLineOf(message)
+	}
+	tags := splitTags(tagsRaw)
+	severity := ntfySeverity(priority, tags)
+	if status == domain.StatusResolved {
+		severity = ""
+	}
+
+	labels := map[string]string{}
+	if priority != "" {
+		labels["ntfy_priority"] = priority
+	}
+	if tagsRaw != "" {
+		labels["tags"] = tagsRaw
+	}
+	vars := map[string]string{
+		"title": title, "message": message, "status": string(status),
+	}
+	if severity != "" {
+		vars["severity"] = severity
+	}
+	if priority != "" {
+		vars["priority"] = priority
+	}
+	if tagsRaw != "" {
+		vars["tags"] = tagsRaw
+	}
+	if click != "" {
+		vars["click"] = click
+	}
+
+	return domain.Event{
+		Source: "ntfy", Status: status, Severity: severity, Title: title,
+		Labels: labels, Vars: vars,
+		// Fingerprint 留空 → HandleEvent 按 title/message/labels 兜底
+		DefaultTemplate: domain.DefaultEventTemplate,
+	}, nil
+}
+
+// translateSlack Incoming Webhook 载荷 {"text","username","channel"}；
+// 仅有 blocks 时抽取其中的纯文本。
+func translateSlack(c *app.RequestContext) (domain.Event, error) {
+	var p struct {
+		Text     string `json:"text"`
+		Username string `json:"username"`
+		Channel  string `json:"channel"`
+		Blocks   []struct {
+			Type string `json:"type"`
+			Text *struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"text"`
+		} `json:"blocks"`
+	}
+	if err := json.Unmarshal(c.Request.Body(), &p); err != nil {
+		return domain.Event{}, fmt.Errorf("invalid slack webhook payload: %w", err)
+	}
+	if strings.TrimSpace(p.Text) == "" {
+		// blocks-only 载荷：拼接文本块
+		var b strings.Builder
+		for _, blk := range p.Blocks {
+			if blk.Text != nil && blk.Text.Text != "" {
+				if b.Len() > 0 {
+					b.WriteString("\n")
+				}
+				b.WriteString(blk.Text.Text)
+			}
+		}
+		p.Text = b.String()
+	}
+	p.Text = strings.TrimSpace(p.Text)
+	if p.Text == "" {
+		return domain.Event{}, fmt.Errorf("slack message text is empty")
+	}
+	title := strings.TrimSpace(p.Username)
+	if title == "" {
+		title = "Slack"
+	}
+	labels := map[string]string{}
+	vars := map[string]string{
+		"title": title, "message": p.Text,
+		"status": string(domain.StatusFiring), "severity": "info",
+	}
+	if p.Channel != "" {
+		labels["channel"] = p.Channel
+		vars["channel"] = p.Channel
+	}
+	if p.Username != "" {
+		vars["username"] = p.Username
+	}
+	return domain.Event{
+		Source: "slack", Status: domain.StatusFiring, Severity: "info", Title: title,
+		Labels: labels, Vars: vars,
+		DefaultTemplate: domain.DefaultEventTemplate,
+	}, nil
+}
+
+// ntfySeverity priority 5..1 → critical/warning/info；tags 关键词可覆盖。
+func ntfySeverity(priority string, tags []string) string {
+	severity := "info"
+	switch priority {
+	case "5", "max", "urgent":
+		severity = "critical"
+	case "4", "high":
+		severity = "warning"
+	}
+	for _, t := range tags {
+		switch strings.ToLower(strings.TrimSpace(t)) {
+		case "rotating_light", "fire", "critical", "boom":
+			return "critical"
+		case "warning", "yellow_circle":
+			severity = "warning"
+		}
+	}
+	return severity
+}
+
+func splitTags(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ' ' })
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func headerAny(c *app.RequestContext, names ...string) string {
+	for _, n := range names {
+		if v := strings.TrimSpace(string(c.GetHeader(n))); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func anyToString(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	case float64:
+		if t == float64(int64(t)) {
+			return strconv.FormatInt(int64(t), 10)
+		}
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	case []any:
+		parts := make([]string, 0, len(t))
+		for _, e := range t {
+			parts = append(parts, anyToString(e))
+		}
+		return strings.Join(parts, ",")
+	default:
+		return fmt.Sprint(t)
+	}
+}
+
+func firstLineOf(s string) string {
+	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
+		return strings.TrimSpace(s[:i])
+	}
+	return strings.TrimSpace(s)
+}

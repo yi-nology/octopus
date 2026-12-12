@@ -9,6 +9,8 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
+	"github.com/yi-nology/octopus/internal/platform/httpserver"
 	web "github.com/yi-nology/octopus/web"
 )
 
@@ -45,7 +47,8 @@ func Handler() app.HandlerFunc {
 		}
 		urlPath := string(c.Request.URI().Path())
 		if isAPIPath(urlPath) {
-			c.Next(ctx)
+			// NoRoute 下的 API 路径：统一 JSON 包络 404（而非 Hertz 默认纯文本）
+			httpserver.Fail(c, kerrors.New(kerrors.CodeNotFound, "route not found"))
 			return
 		}
 		// 路径安全清洗（防 ../ 穿越；embed.FS 本身也拒绝非法路径）

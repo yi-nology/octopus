@@ -121,7 +121,7 @@ func main() {
 	ingestRepo := ingressmysql.NewIngestRepository(db)
 	ingestTicketRepo := ingressmysql.NewTicketRepository(db)
 	ingressApp := ingressapp.New(ingestRepo, ingestTicketRepo,
-		ingresssource.NewRegistry(ingresssource.Prometheus{}, ingresssource.Zeus{}, ingresssource.Agent{}),
+		ingresssource.NewRegistry(ingresssource.Prometheus{}, ingresssource.Zeus{}, ingresssource.Agent{}, ingresssource.Generic{}),
 		templateApp, ingressdelivery.NewDeliverer(deliveryApp),
 		ingressvalidate.NewChecker(channelApp, templateApp),
 		id.NewULID(), clock.System{})

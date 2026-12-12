@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
@@ -34,15 +37,23 @@ func (a *App) sessionContent(ctx context.Context, ownerID string, rule *domain.R
 	return final, sessionID
 }
 
-// HandleIngest 免身份入口：按 token 定位接入端点并执行路由管线。
-func (a *App) HandleIngest(ctx context.Context, token, templateOverride string, body []byte) (*IngestResult, error) {
+// loadIngest 免身份入口的公共前置：token 定位 + 启用检查（不存在/停用同语义，不暴露存在性）。
+func (a *App) loadIngest(ctx context.Context, token string) (*domain.Ingest, error) {
 	ing, err := a.ingests.GetByToken(ctx, token)
 	if err != nil {
 		return nil, err
 	}
 	if ing.Status != domain.IngestEnabled {
-		// 不暴露存在性：停用/归档端点与不存在同语义
 		return nil, domain.ErrNotFound
+	}
+	return ing, nil
+}
+
+// HandleIngest 通用入口：按 ingest.Source 选择解析器，解析后走统一路由管线。
+func (a *App) HandleIngest(ctx context.Context, token, templateOverride string, body []byte) (*IngestResult, error) {
+	ing, err := a.loadIngest(ctx, token)
+	if err != nil {
+		return nil, err
 	}
 	parser, ok := a.sources.Get(ing.Source)
 	if !ok {
@@ -52,6 +63,37 @@ func (a *App) HandleIngest(ctx context.Context, token, templateOverride string, 
 	if err != nil {
 		return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
 	}
+	return a.handleEvent(ctx, ing, ev, templateOverride)
+}
+
+// HandleEvent 方言入站（ntfy / Slack webhook 等）：传输层把方言翻译成统一 Event 后
+// 走与 HandleIngest 完全相同的管线（规则/去重/工单/会话/收件箱）。
+// ev.Fingerprint 为空时按 source/status/title/vars 兜底生成，去重窗口仍然可用。
+func (a *App) HandleEvent(ctx context.Context, token, templateOverride string, ev domain.Event) (*IngestResult, error) {
+	ing, err := a.loadIngest(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if ev.Fingerprint == "" {
+		ev.Fingerprint = fallbackFingerprint(ev)
+	}
+	return a.handleEvent(ctx, ing, ev, templateOverride)
+}
+
+// fallbackFingerprint 方言事件的确定性指纹（json.Marshal 对 map 键排序，同输入同指纹）。
+func fallbackFingerprint(ev domain.Event) string {
+	raw, _ := json.Marshal(struct {
+		Source string            `json:"source"`
+		Status string            `json:"status"`
+		Title  string            `json:"title"`
+		Vars   map[string]string `json:"vars"`
+	}{ev.Source, string(ev.Status), ev.Title, ev.Vars})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func (a *App) handleEvent(ctx context.Context, ing *domain.Ingest, ev domain.Event,
+	templateOverride string) (*IngestResult, error) {
 	now := a.clock.Now()
 	vars := copyVars(ev.Vars)
 

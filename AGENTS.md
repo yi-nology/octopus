@@ -61,7 +61,11 @@ imports `modules`; bot plugins never import `internal/...`.
 - Identity comes from gateway headers `X-Auth-User-Id` / `X-Auth-Username` /
   `X-Auth-Role-Ids`; `auth.dev_user_id` is local-only. Missing identity (and no
   dev user) -> 401.
-- `/healthz`, `/readyz`, `/metrics` skip identity.
+- Skip identity: `/healthz`/`/readyz`/`/metrics`, **all non-API paths** (SPA
+  static assets + openapi — data plane is entirely under `/api/*`), the token
+  ingest families `/api/v1/ingest/*` and `/api/v1/ingest-*` (dialects; note
+  `/api/v1/ingest` without a separator would swallow the `/ingests` management
+  API), and `/api/v1/ext/*`.
 - Non-admin scope is `owner_id`; admin is `auth.admin_role_ids`.
 
 ## Frontend（P5）
@@ -165,6 +169,15 @@ imports `modules`; bot plugins never import `internal/...`.
 
 ## Ingress（P1）
 
+- Sources: `prometheus` / `zeus` / `agent` parsers plus `generic` (any JSON
+  object or plain text → unified Event, fingerprint = sha256(title,message,
+  labels) so dedup windows work). Dialect wire formats translate at the
+  transport layer and share the exact same pipeline via `HandleEvent`:
+  `PUT|POST /api/v1/ingest-ntfy/{token}` (ntfy publish protocol: Title/
+  Priority/Tags headers or JSON publish body; priority 5→critical, tags
+  rotating_light/fire→critical) and `POST /api/v1/ingest-slack/{token}`
+  (Incoming Webhook `{"text","username","channel"}`, blocks-only text
+  extracted). `ev.Fingerprint` empty → app-level deterministic fallback.
 - `POST /api/v1/ingest/{token}` is auth-free (token is the credential); keyed
   token-bucket rate limit (120/min, burst 20) returns 429 + Retry-After.
 - Routing rules live as JSON on the ingest row: first matching rule wins, fall

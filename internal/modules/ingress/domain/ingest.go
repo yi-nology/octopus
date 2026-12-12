@@ -30,7 +30,7 @@ type Ingest struct {
 
 func NewIngest(publicID, ownerID, name, source, token string, cfg Config, now time.Time) (*Ingest, error) {
 	switch source {
-	case "prometheus", "zeus", "agent":
+	case "prometheus", "zeus", "agent", "generic":
 	default:
 		return nil, ErrSourceUnknown
 	}

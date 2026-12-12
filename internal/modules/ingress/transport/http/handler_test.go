@@ -70,7 +70,7 @@ func newHarness(t *testing.T, perMin, burst int) *harness {
 	require.NoError(t, database.Migrate(db, mysql.Migrations()))
 	a := ingressapp.New(
 		mysql.NewIngestRepository(db), mysql.NewTicketRepository(db),
-		source.NewRegistry(source.Prometheus{}, source.Zeus{}, source.Agent{}),
+		source.NewRegistry(source.Prometheus{}, source.Zeus{}, source.Agent{}, source.Generic{}),
 		testRenderer{}, &testDeliverer{}, testChecker{}, id.NewULID(), clock.System{},
 	)
 	h := httpserver.New(config.ServerConfig{Addr: ":0"})

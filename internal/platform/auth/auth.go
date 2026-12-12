@@ -26,9 +26,16 @@ func Middleware(cfg config.AuthConfig) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
 		path := string(c.Request.URI().Path())
 		if path == "/healthz" || path == "/readyz" || path == "/metrics" ||
-			strings.HasPrefix(path, "/api/v1/ingest/") ||
+			strings.HasPrefix(path, "/api/v1/ingest/") || // token 免身份入口
+			strings.HasPrefix(path, "/api/v1/ingest-") || // ntfy/slack 方言入口（注意不能用 /ingest 前缀，会吞掉 /ingests 管理面）
 			strings.HasPrefix(path, "/api/v1/ext/") {
 			// 探活与免身份接入端点：token 即凭证，无 X-Auth-* 身份
+			c.Next(ctx)
+			return
+		}
+		if !strings.HasPrefix(path, "/api/") {
+			// 静态资源 / SPA / openapi.yaml 公开：数据面全部在 /api/*（各自强制身份）。
+			// 否则无网关注入头的 standalone 部署下管理台首页直接 401。
 			c.Next(ctx)
 			return
 		}
