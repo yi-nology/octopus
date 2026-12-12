@@ -29,6 +29,8 @@ bots:
 
 frontend:
 	cd frontend && pnpm install --frozen-lockfile && pnpm build
+	# vite emptyOutDir 会物理删除 .gitkeep，重建以免误提交后 go:embed 失效
+	touch web/dist/.gitkeep
 
 clean:
 	rm -rf bin data
