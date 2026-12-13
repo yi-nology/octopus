@@ -45,11 +45,13 @@ export const channelsApi = {
 
 export interface Template {
   id: string
+  owner_id?: string
   name: string
   description: string
   content: string
   variables: string[]
   status: string
+  visibility?: string
   version: number
   created_at: string
   updated_at: string
@@ -57,10 +59,14 @@ export interface Template {
 
 export const templatesApi = {
   list: (params?: Record<string, unknown>) => api.get<Page<Template>>('/api/v1/templates' + qs(params)),
+  market: (params?: Record<string, unknown>) =>
+    api.get<Page<Template>>('/api/v1/templates' + qs({ scope: 'market', ...params })),
   create: (body: Partial<Template>) => api.post<Template>('/api/v1/templates', body),
   update: (id: string, body: Partial<Template>) => api.patch<Template>(`/api/v1/templates/${id}`, body),
   archive: (id: string) => api.delete<void>(`/api/v1/templates/${id}`),
   export: (id: string) => api.get<{ template: Template }>(`/api/v1/templates/${id}/export`),
+  importFromMarket: (templateId: string) =>
+    api.post<Template>('/api/v1/templates/import', { template_id: templateId }),
   preview: (body: { content: string; values?: Record<string, unknown> }) =>
     api.post<{ rendered: string }>('/api/v1/templates/preview', body),
 }

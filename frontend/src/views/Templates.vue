@@ -105,6 +105,41 @@ async function archive(t: Template) {
   try { await templatesApi.archive(t.id); await load() } catch (e) { showError(e) }
 }
 
+async function toggleVisibility(t: Template) {
+  const next = t.visibility === 'public' ? 'private' : 'public'
+  try {
+    await templatesApi.update(t.id, { visibility: next })
+    await load()
+  } catch (e) { showError(e) }
+}
+
+// ---- 模板市场 ----
+const marketRows = ref<Template[]>([])
+const marketTotal = ref(0)
+const marketPage = ref(1)
+const showMarket = ref(false)
+
+async function loadMarket() {
+  try {
+    const res = await templatesApi.market({ page: marketPage.value, page_size: 10 })
+    marketRows.value = res.items
+    marketTotal.value = res.pagination.total
+  } catch (e) { showError(e) }
+}
+
+async function openMarket() {
+  showMarket.value = !showMarket.value
+  if (showMarket.value) await loadMarket()
+}
+
+async function importFromMarket(t: Template) {
+  try {
+    await templatesApi.importFromMarket(t.id)
+    await load()
+    alert(`已导入「${t.name}」到我的模板`)
+  } catch (e) { showError(e) }
+}
+
 onMounted(load)
 </script>
 
@@ -114,7 +149,7 @@ onMounted(load)
     <button class="primary" @click="openCreate">新建模板</button>
     <label class="button" style="margin-left:8px">导入模板 JSON<input type="file" accept="application/json" style="display:none" @change="importTemplate" /></label>
     <table style="margin-top:12px">
-      <thead><tr><th>名称</th><th>变量</th><th>版本</th><th>状态</th><th></th></tr></thead>
+      <thead><tr><th>名称</th><th>变量</th><th>版本</th><th>状态</th><th>可见性</th><th></th></tr></thead>
       <tbody>
         <tr v-for="t in rows" :key="t.id">
           <td>{{ t.name }}</td>
@@ -122,8 +157,14 @@ onMounted(load)
           <td>v{{ t.version }}</td>
           <td><span class="badge" :class="t.status === 'enabled' ? 'ok' : 'warn'">{{ t.status }}</span></td>
           <td>
+            <span class="badge" :class="t.visibility === 'public' ? 'ok' : ''">
+              {{ t.visibility === 'public' ? '市场' : '私有' }}
+            </span>
+          </td>
+          <td>
             <button @click="openEdit(t)">编辑</button>
             <button @click="exportTemplate(t)">导出</button>
+            <button @click="toggleVisibility(t)">{{ t.visibility === 'public' ? '取消发布' : '发布' }}</button>
             <button class="danger" @click="archive(t)">归档</button>
           </td>
         </tr>
@@ -134,6 +175,36 @@ onMounted(load)
       <span class="muted">第 {{ page }} 页 / 共 {{ total }} 条</span>
       <button :disabled="page * 20 >= total" @click="page++; load()">下一页</button>
     </div>
+  </div>
+
+  <div class="card">
+    <button class="primary" @click="openMarket">{{ showMarket ? '收起模板市场' : '浏览模板市场' }}</button>
+    <span class="muted" style="margin-left:8px">发布为「市场」的模板全员可见，导入即复制到自己名下</span>
+    <template v-if="showMarket">
+      <table style="margin-top:12px">
+        <thead><tr><th>名称</th><th>描述</th><th>发布者</th><th>变量</th><th></th></tr></thead>
+        <tbody>
+          <tr v-for="t in marketRows" :key="t.id">
+            <td>{{ t.name }}</td>
+            <td class="muted">{{ t.description || '—' }}</td>
+            <td class="muted">{{ t.owner_id || '—' }}</td>
+            <td class="muted">{{ t.variables.join(', ') }}</td>
+            <td>
+              <button @click="importFromMarket(t)">导入</button>
+              <button @click="openEdit(t)">查看</button>
+            </td>
+          </tr>
+          <tr v-if="!marketRows.length">
+            <td colspan="5" class="muted">暂无已发布的公共模板</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="pager">
+        <button :disabled="marketPage <= 1" @click="marketPage--; loadMarket()">上一页</button>
+        <span class="muted">第 {{ marketPage }} 页 / 共 {{ marketTotal }} 条</span>
+        <button :disabled="marketPage * 10 >= marketTotal" @click="marketPage++; loadMarket()">下一页</button>
+      </div>
+    </template>
   </div>
 
   <div v-if="showForm" class="card">

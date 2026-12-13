@@ -15,6 +15,7 @@ type TemplateModel struct {
 	Content       string         `gorm:"type:mediumtext;not null"`
 	VariablesJSON datatypes.JSON `gorm:"type:json;not null"`
 	Status        string         `gorm:"type:varchar(16);not null;index:idx_template_owner_status,priority:2"`
+	Visibility    string         `gorm:"type:varchar(16);not null;default:'private';index:idx_template_visibility"`
 	Version       int            `gorm:"not null;default:1"`
 	CreatedAt     time.Time      `gorm:"not null"`
 	UpdatedAt     time.Time      `gorm:"not null"`

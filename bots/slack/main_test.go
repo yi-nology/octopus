@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -144,4 +146,54 @@ func TestSlackManifestReceiveRequired(t *testing.T) {
 	require.True(t, m.Capabilities.Receive)
 	require.Equal(t, []string{"bot_token", "channel"}, m.ReceiveRequired)
 	require.NoError(t, m.Validate())
+}
+
+func TestSlackSendMediaTokenMode(t *testing.T) {
+	var paths []string
+	var uploaded []byte
+	var complete map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		switch r.URL.Path {
+		case "/api/files.getUploadURLExternal":
+			_, _ = w.Write([]byte(`{"ok":true,"upload_url":"http://` + r.Host + `/storage/upload","file_id":"F123"}`))
+		case "/storage/upload":
+			uploaded, _ = io.ReadAll(r.Body)
+			w.WriteHeader(200)
+		case "/api/files.completeUploadExternal":
+			_ = json.NewDecoder(r.Body).Decode(&complete)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+
+	orig := slackAPIBase
+	slackAPIBase = srv.URL + "/api"
+	defer func() { slackAPIBase = orig }()
+
+	raw := []byte("img-bytes")
+	resp, err := (&slack{}).Send(context.Background(), bot.SendRequest{
+		Config: map[string]any{"bot_token": "T", "channel": "C"},
+		Message: bot.Message{
+			Content:  "看图",
+			Metadata: map[string]any{"media_base64": base64.StdEncoding.EncodeToString(raw), "media_name": "pic.png"},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, 200, resp.StatusCode)
+	require.Equal(t, []string{"/api/files.getUploadURLExternal", "/storage/upload", "/api/files.completeUploadExternal"}, paths)
+	require.Equal(t, raw, uploaded)
+	require.Equal(t, "C", complete["channel_id"])
+	require.Equal(t, "看图", complete["initial_comment"])
+	files, _ := complete["files"].([]any)
+	require.Len(t, files, 1)
+	require.Equal(t, "F123", files[0].(map[string]any)["id"])
+}
+
+func TestSlackMediaWebhookOnlyErrors(t *testing.T) {
+	_, err := slackSendMedia(context.Background(), "", "C", "hi", []byte("x"), "a.png")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "bot_token")
 }

@@ -3,6 +3,8 @@ package app
 import (
 	"bytes"
 	"context"
+	stderrors "errors"
+	"fmt"
 	"strings"
 	"text/template"
 	"time"
@@ -30,15 +32,19 @@ type UpdateTemplateCommand struct {
 	Description string
 	Content     string
 	Variables   []string
+	// Visibility 可选：非空时同步发布/取消发布（public/private）。
+	Visibility string
 }
 
 type TemplateDTO struct {
 	ID          string    `json:"id"`
+	OwnerID     string    `json:"owner_id"`
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
 	Content     string    `json:"content"`
 	Variables   []string  `json:"variables"`
 	Status      string    `json:"status"`
+	Visibility  string    `json:"visibility"`
 	Version     int       `json:"version"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -86,6 +92,11 @@ func (a *App) UpdateTemplate(ctx context.Context, cmd UpdateTemplateCommand) (*T
 	}
 	if err := tpl.Update(name, desc, content, vars, a.clock.Now()); err != nil {
 		return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
+	}
+	if cmd.Visibility != "" {
+		if err := tpl.SetVisibility(domain.Visibility(cmd.Visibility), a.clock.Now()); err != nil {
+			return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
+		}
 	}
 	if err := a.repo.Update(ctx, tpl); err != nil {
 		return nil, err
@@ -163,6 +174,53 @@ func (a *App) ExportTemplate(ctx context.Context, ownerID, publicID string) (*Te
 	return toTemplateDTO(tpl), nil
 }
 
+// ListMarket 模板市场：全员已发布（visibility=public）且启用中的模板，含 content 供预览/导入。
+func (a *App) ListMarket(ctx context.Context, page pagination.Page) (pagination.Result[TemplateDTO], error) {
+	rows, total, err := a.repo.List(ctx, port.ListFilter{
+		All: true, Status: string(domain.StatusEnabled),
+		Visibility: string(domain.VisibilityPublic),
+		Page:       page.Page, PageSize: page.Size,
+	})
+	if err != nil {
+		return pagination.Result[TemplateDTO]{}, err
+	}
+	items := make([]TemplateDTO, 0, len(rows))
+	for _, tpl := range rows {
+		items = append(items, *toTemplateDTO(tpl))
+	}
+	return pagination.Result[TemplateDTO]{
+		Items:      items,
+		Pagination: pagination.Meta{Page: page.Page, PageSize: page.Size, Total: total},
+	}, nil
+}
+
+// ImportFromMarket 把市场模板复制到自己名下（重名自动加序号后缀）。
+// 私有模板不可被他人导入（不泄露存在性，统一 404）。
+func (a *App) ImportFromMarket(ctx context.Context, ownerID, sourcePublicID string) (*TemplateDTO, error) {
+	src, err := a.repo.GetByPublicID(ctx, "", sourcePublicID)
+	if err != nil {
+		return nil, err
+	}
+	if src.Visibility != domain.VisibilityPublic && src.OwnerID != ownerID {
+		return nil, domain.ErrNotFound
+	}
+	name := src.Name
+	for i := 2; i <= 10; i++ {
+		dto, err := a.CreateTemplate(ctx, CreateTemplateCommand{
+			OwnerID: ownerID, Name: name, Description: src.Description,
+			Content: src.Content, Variables: src.Variables,
+		})
+		if err == nil {
+			return dto, nil
+		}
+		if !stderrors.Is(err, domain.ErrNameConflict) {
+			return nil, err
+		}
+		name = fmt.Sprintf("%s (%d)", src.Name, i)
+	}
+	return nil, domain.ErrNameConflict
+}
+
 // RenderText 直接渲染给定模板文本（无 owner scope、无变量声明校验），
 // 供 ingress 默认模板等平台侧内容使用。
 func (a *App) RenderText(_ context.Context, content string, vars map[string]any) (string, error) {
@@ -183,9 +241,14 @@ func renderContent(content string, vars map[string]any) (string, error) {
 
 func toTemplateDTO(tpl *domain.Template) *TemplateDTO {
 	vars := append([]string(nil), tpl.Variables...)
+	vis := tpl.Visibility
+	if vis == "" {
+		vis = domain.VisibilityPrivate
+	}
 	return &TemplateDTO{
-		ID: tpl.PublicID, Name: tpl.Name, Description: tpl.Description, Content: tpl.Content,
-		Variables: vars, Status: string(tpl.Status), Version: tpl.Version,
+		ID: tpl.PublicID, OwnerID: tpl.OwnerID, Name: tpl.Name, Description: tpl.Description,
+		Content: tpl.Content, Variables: vars, Status: string(tpl.Status),
+		Visibility: string(vis), Version: tpl.Version,
 		CreatedAt: tpl.CreatedAt, UpdatedAt: tpl.UpdatedAt,
 	}
 }

@@ -251,7 +251,11 @@ instance is destroyed). Pointer/length is `(ptr<<32)|len`.
   → payload `metadata.media_base64/media_name/media_content_type` → bot Send 读取：
   telegram `sendPhoto`（手工 multipart）、钉钉/企微群机器人 `image`（base64+md5，
   md5=原始字节）、飞书应用（`im/v1/images?type=message` 素材上传 → `image_key`
-  → img 消息 content 为 JSON 字符串）。无 webhook 的 AIBot 通道带媒体 → 400 明确报错。
+  → img 消息 content 为 JSON 字符串）、slack（`files.getUploadURLExternal` 换
+  upload_url+file_id → POST 字节 → `files.completeUploadExternal` 带 channel_id+
+  initial_comment 分享；webhook-only 明确报错）、discord（`payload_json` 声明
+  attachments + `files[0]` 文件 part，webhook 与 bot 端点同构）。
+  无 webhook 的 AIBot 通道带媒体 → 400 明确报错。
 - 下载安全：`Content-Disposition: attachment` + `nosniff`，html/svg 强制
   `application/octet-stream`（防存储型 XSS）；owner scope（admin 全量）。
 - Hertz 请求体上限已提到 8MiB（`WithMaxRequestBodySize`）。
@@ -269,6 +273,18 @@ instance is destroyed). Pointer/length is `(ptr<<32)|len`.
 - SSRF：复用 `wasm.OutboundClient`（连接层逐 IP 校验；回环/内网需
   `allow_loopback` 显式开启，与 webhook bot 同语义）。
 - 管理面 `/api/v1/webhooks`（非 admin 仅本人，admin 全量）。
+
+## Template market（模板市场）
+
+- `templates.visibility` 列（迁移 `20261213_01_template_visibility`，存量行默认
+  private 不自动公开）：`private` 仅本人 / `public` 发布到市场（同部署全员可导入）。
+- 发布走既有 `PATCH /api/v1/templates/{id}` 带 `visibility`（非法值 400，归档模板
+  不可变更）；列表 `GET /api/v1/templates?scope=market` 返回全员 public+enabled
+  （含 content 与 owner_id，供预览/导入/显示发布者）。
+- `POST /api/v1/templates/import` `{template_id}`：复制到调用者名下，重名自动加
+  ` (2)`…` (10)` 序号；私有模板对非 owner 统一 404（不泄露存在性）。
+- 前端 Templates 页：每行可见性徽标 + 发布/取消发布按钮；「浏览模板市场」卡片
+  分页列出公共模板，行内导入/查看。
 
 ## Conventions
 

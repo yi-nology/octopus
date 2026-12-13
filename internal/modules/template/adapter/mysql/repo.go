@@ -30,7 +30,8 @@ func (r *Repository) Create(ctx context.Context, t *domain.Template) error {
 	vars, _ := json.Marshal(t.Variables)
 	m := TemplateModel{
 		PublicID: t.PublicID, OwnerID: t.OwnerID, Name: t.Name, Description: t.Description,
-		Content: t.Content, VariablesJSON: vars, Status: string(t.Status), Version: t.Version,
+		Content: t.Content, VariablesJSON: vars, Status: string(t.Status),
+		Visibility: visibilityOrDefault(t.Visibility), Version: t.Version,
 		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 	if err := r.dbc(ctx).Create(&m).Error; err != nil {
@@ -51,7 +52,8 @@ func (r *Repository) Update(ctx context.Context, t *domain.Template) error {
 	}
 	res := q.Updates(map[string]any{
 		"name": t.Name, "description": t.Description, "content": t.Content,
-		"variables_json": vars, "status": string(t.Status), "version": t.Version,
+		"variables_json": vars, "status": string(t.Status),
+		"visibility": visibilityOrDefault(t.Visibility), "version": t.Version,
 		"updated_at": t.UpdatedAt,
 	})
 	if res.Error != nil {
@@ -100,6 +102,9 @@ func (r *Repository) List(ctx context.Context, f port.ListFilter) ([]*domain.Tem
 	if f.Status != "" {
 		q = q.Where("status = ?", f.Status)
 	}
+	if f.Visibility != "" {
+		q = q.Where("visibility = ?", f.Visibility)
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -135,7 +140,23 @@ func toDomain(m TemplateModel) *domain.Template {
 	_ = json.Unmarshal(m.VariablesJSON, &vars)
 	return &domain.Template{
 		ID: m.ID, PublicID: m.PublicID, OwnerID: m.OwnerID, Name: m.Name, Description: m.Description,
-		Content: m.Content, Variables: vars, Status: domain.Status(m.Status), Version: m.Version,
+		Content: m.Content, Variables: vars, Status: domain.Status(m.Status),
+		Visibility: visibilityOf(m.Visibility), Version: m.Version,
 		CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 	}
+}
+
+// visibilityOrDefault 空值回落 private（防 Update 零值把已发布模板打回私有）。
+func visibilityOrDefault(v domain.Visibility) string {
+	if v == "" {
+		return string(domain.VisibilityPrivate)
+	}
+	return string(v)
+}
+
+func visibilityOf(s string) domain.Visibility {
+	if s == "" {
+		return domain.VisibilityPrivate
+	}
+	return domain.Visibility(s)
 }

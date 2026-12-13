@@ -21,6 +21,14 @@ const (
 	StatusArchived Status = "archived"
 )
 
+// Visibility 模板市场可见性：private 仅本人，public 发布到市场（同部署内全员可导入）。
+type Visibility string
+
+const (
+	VisibilityPrivate Visibility = "private"
+	VisibilityPublic  Visibility = "public"
+)
+
 type Template struct {
 	ID          uint64
 	PublicID    string
@@ -30,6 +38,7 @@ type Template struct {
 	Content     string
 	Variables   []string
 	Status      Status
+	Visibility  Visibility
 	Version     int
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
@@ -41,9 +50,23 @@ func NewTemplate(publicID, ownerID, name, description, content string, variables
 	}
 	return &Template{
 		PublicID: publicID, OwnerID: ownerID, Name: name, Description: description,
-		Content: content, Variables: variables, Status: StatusEnabled, Version: 1,
+		Content: content, Variables: variables, Status: StatusEnabled,
+		Visibility: VisibilityPrivate, Version: 1,
 		CreatedAt: now, UpdatedAt: now,
 	}, nil
+}
+
+// SetVisibility 发布/取消发布到模板市场；归档模板不可变更。
+func (t *Template) SetVisibility(v Visibility, now time.Time) error {
+	if v != VisibilityPrivate && v != VisibilityPublic {
+		return ErrConfigInvalid
+	}
+	if t.Status == StatusArchived {
+		return ErrConfigInvalid
+	}
+	t.Visibility = v
+	t.UpdatedAt = now
+	return nil
 }
 
 func (t *Template) Update(name, description, content string, variables []string, now time.Time) error {

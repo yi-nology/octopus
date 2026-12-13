@@ -7,11 +7,12 @@ import (
 )
 
 type ListFilter struct {
-	OwnerID  string
-	All      bool
-	Status   string
-	Page     int
-	PageSize int
+	OwnerID    string
+	All        bool
+	Status     string
+	Visibility string
+	Page       int
+	PageSize   int
 }
 
 type Repository interface {

@@ -71,7 +71,11 @@
 - ✅ **同批追加**：企微群机器人图片 media（base64+md5）、飞书应用图片 media
   （素材上传 → image_key）、ntfy Actions（http/view → 正文可点行 +
   `vars.actions`）、模板导出/导入（export 下载 + create 回填，重名 409）。
-- 剩余：通知模板市场在线分享、更多通道 media（slack/discord 附件上传协议）。
+- ✅ **同批再追加（Phase 3 收官）**：slack media（getUploadURLExternal 三步上传 +
+  completeUploadExternal 分享，webhook-only 报错）、discord media（payload_json+
+  files[0] multipart，webhook/bot 双模式）、**模板市场**（visibility 列 + 发布开关 +
+  market 列表 + import 复制导入 + 私有隔离 404 + 重名自动序号 + 前端市场卡片）。
+- Phase 3 全部落地，无剩余项；后续演进按新需求增量设计。
 
 ## 验收（Phase 1）
 

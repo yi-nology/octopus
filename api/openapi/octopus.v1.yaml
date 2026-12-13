@@ -138,8 +138,9 @@ paths:
                           valid: { type: boolean }
   /templates:
     get:
-      summary: List templates
+      summary: List templates (scope=market lists published templates for all users)
       parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [market] } }
         - { name: status, in: query, schema: { type: string } }
         - { name: page, in: query, schema: { type: integer, default: 1 } }
         - { name: page_size, in: query, schema: { type: integer, default: 20, maximum: 200 } }
@@ -179,6 +180,31 @@ paths:
                   - type: object
                     properties:
                       data: { $ref: "#/components/schemas/Template" }
+  /templates/import:
+    post:
+      summary: Import a published template from the market (copies into caller's scope, auto-suffix on name conflict)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [template_id]
+              properties:
+                template_id: { type: string }
+      responses:
+        "201":
+          description: Imported copy
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Template" }
+        "404":
+          description: Not found or not published
   /templates/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -365,13 +391,19 @@ components:
         variables:
           type: array
           items: { type: string }
+        visibility:
+          type: string
+          enum: [private, public]
+          description: PATCH-only: publish/unpublish to the template market (create always private)
     Template:
       allOf:
         - $ref: "#/components/schemas/TemplateInput"
         - type: object
           properties:
             id: { type: string }
+            owner_id: { type: string, description: owning user id (market listing shows publisher) }
             status: { type: string }
+            visibility: { type: string, enum: [private, public] }
             version: { type: integer }
             created_at: { type: string, format: date-time }
             updated_at: { type: string, format: date-time }

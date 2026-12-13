@@ -125,3 +125,106 @@ func TestTemplateExport(t *testing.T) {
 	resp = performJSON(t, h, "GET", "/api/v1/templates/01MISSING/export", "")
 	require.Equal(t, 404, resp.Code, resp.Body.String())
 }
+
+func TestTemplateMarketPublishImport(t *testing.T) {
+	h := newTestHandler(t)
+
+	// u1 建模板并发布
+	resp := performJSON(t, h, "POST", "/api/v1/templates",
+		`{"name":"market-tpl","content":"hi {{.name}}","variables":["name"]}`)
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	var created struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+	require.NotEmpty(t, created.Data.ID)
+
+	// 未发布前市场无此模板（u2 视角）
+	resp = ut.PerformRequest(h.Engine, "GET", "/api/v1/templates?scope=market", nil,
+		ut.Header{Key: "X-Auth-User-Id", Value: "u2"})
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	require.NotContains(t, resp.Body.String(), "market-tpl")
+
+	// PATCH visibility=public 发布
+	resp = performJSON(t, h, "PATCH", "/api/v1/templates/"+created.Data.ID,
+		`{"visibility":"public"}`)
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), `"visibility":"public"`)
+
+	// u2 市场可见
+	resp = ut.PerformRequest(h.Engine, "GET", "/api/v1/templates?scope=market", nil,
+		ut.Header{Key: "X-Auth-User-Id", Value: "u2"})
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), "market-tpl")
+	require.Contains(t, resp.Body.String(), `"owner_id":"u1"`)
+
+	// u2 导入 → 复制到自己名下
+	resp = ut.PerformRequest(h.Engine, "POST", "/api/v1/templates/import",
+		&ut.Body{Body: bytes.NewBufferString(`{"template_id":"` + created.Data.ID + `"}`),
+			Len: len(`{"template_id":"` + created.Data.ID + `"}`)},
+		ut.Header{Key: "Content-Type", Value: "application/json"},
+		ut.Header{Key: "X-Auth-User-Id", Value: "u2"})
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	var imported struct {
+		Data struct {
+			ID      string `json:"id"`
+			OwnerID string `json:"owner_id"`
+			Name    string `json:"name"`
+			Content string `json:"content"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &imported))
+	require.Equal(t, "u2", imported.Data.OwnerID)
+	require.Equal(t, "market-tpl", imported.Data.Name)
+	require.Equal(t, "hi {{.name}}", imported.Data.Content)
+
+	// u2 再导入同名 → 自动加序号
+	resp = ut.PerformRequest(h.Engine, "POST", "/api/v1/templates/import",
+		&ut.Body{Body: bytes.NewBufferString(`{"template_id":"` + created.Data.ID + `"}`),
+			Len: len(`{"template_id":"` + created.Data.ID + `"}`)},
+		ut.Header{Key: "Content-Type", Value: "application/json"},
+		ut.Header{Key: "X-Auth-User-Id", Value: "u2"})
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), "market-tpl (2)")
+
+	// 模板详情：owner 可见 visibility
+	resp = ut.PerformRequest(h.Engine, "GET", "/api/v1/templates/"+created.Data.ID, nil)
+	require.Equal(t, 200, resp.Code)
+	require.Contains(t, resp.Body.String(), `"visibility":"public"`)
+}
+
+func TestTemplateMarketPrivateIsolation(t *testing.T) {
+	h := newTestHandler(t)
+
+	// u1 私有模板
+	resp := performJSON(t, h, "POST", "/api/v1/templates",
+		`{"name":"secret","content":"sshh"}`)
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	var created struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+
+	// u2 市场不可见
+	resp = ut.PerformRequest(h.Engine, "GET", "/api/v1/templates?scope=market", nil,
+		ut.Header{Key: "X-Auth-User-Id", Value: "u2"})
+	require.Equal(t, 200, resp.Code)
+	require.NotContains(t, resp.Body.String(), "secret")
+
+	// u2 强行导入私有模板 → 404（不泄露存在性）
+	resp = ut.PerformRequest(h.Engine, "POST", "/api/v1/templates/import",
+		&ut.Body{Body: bytes.NewBufferString(`{"template_id":"` + created.Data.ID + `"}`),
+			Len: len(`{"template_id":"` + created.Data.ID + `"}`)},
+		ut.Header{Key: "Content-Type", Value: "application/json"},
+		ut.Header{Key: "X-Auth-User-Id", Value: "u2"})
+	require.Equal(t, 404, resp.Code, resp.Body.String())
+
+	// 无效 visibility → 400
+	resp = performJSON(t, h, "PATCH", "/api/v1/templates/"+created.Data.ID,
+		`{"visibility":"everyone"}`)
+	require.Equal(t, 400, resp.Code, resp.Body.String())
+}

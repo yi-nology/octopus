@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -55,10 +56,92 @@ func (*slack) Validate(cfg map[string]any) error {
 	return nil
 }
 
+// sendMedia 文件上传走 files.getUploadURLExternal 三步（files.upload 已废弃）：
+// ① 换 upload_url+file_id → ② POST 原始字节到 upload_url → ③ completeUploadExternal
+// 分享到频道（initial_comment 带正文）。webhook 模式不支持上传，直接报错。
+func slackSendMedia(ctx context.Context, token, channel, content string, raw []byte, filename string) (bot.SendResponse, error) {
+	if token == "" {
+		return bot.SendResponse{}, fmt.Errorf("media upload requires bot_token (webhook cannot upload files)")
+	}
+	if filename == "" {
+		filename = "file"
+	}
+	q := url.Values{}
+	q.Set("filename", filename)
+	q.Set("length", strconv.Itoa(len(raw)))
+	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
+		Method:    http.MethodPost,
+		URL:       slackAPIBase + "/files.getUploadURLExternal?" + q.Encode(),
+		Headers:   map[string]string{"Authorization": "Bearer " + token},
+		TimeoutMS: 15000,
+	})
+	if err != nil {
+		return bot.SendResponse{}, err
+	}
+	var got struct {
+		OK        bool   `json:"ok"`
+		Error     string `json:"error"`
+		UploadURL string `json:"upload_url"`
+		FileID    string `json:"file_id"`
+	}
+	if err := json.Unmarshal(resp.Body, &got); err != nil {
+		return bot.SendResponse{}, fmt.Errorf("parse files.getUploadURLExternal: %w", err)
+	}
+	if resp.Status < 200 || resp.Status >= 300 || !got.OK || got.UploadURL == "" || got.FileID == "" {
+		return bot.SendResponse{}, fmt.Errorf("files.getUploadURLExternal status=%d %s", resp.Status, got.Error)
+	}
+	up, err := bot.HTTPDo(ctx, bot.HTTPRequest{
+		Method: http.MethodPost, URL: got.UploadURL,
+		Headers: map[string]string{"Content-Type": "application/octet-stream"},
+		Body:    raw, TimeoutMS: 30000,
+	})
+	if err != nil {
+		return bot.SendResponse{}, err
+	}
+	if up.Status < 200 || up.Status >= 300 {
+		return bot.SendResponse{}, fmt.Errorf("file upload to slack storage status=%d", up.Status)
+	}
+	complete, _ := json.Marshal(map[string]any{
+		"files":           []map[string]string{{"id": got.FileID, "title": filename}},
+		"channel_id":      channel,
+		"initial_comment": content,
+	})
+	resp, err = bot.HTTPDo(ctx, bot.HTTPRequest{
+		Method: http.MethodPost, URL: slackAPIBase + "/files.completeUploadExternal",
+		Headers: map[string]string{
+			"Content-Type":  "application/json",
+			"Authorization": "Bearer " + token,
+		},
+		Body: complete, TimeoutMS: 15000,
+	})
+	if err != nil {
+		return bot.SendResponse{}, err
+	}
+	var done struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(resp.Body, &done)
+	if resp.Status < 200 || resp.Status >= 300 || !done.OK {
+		return bot.SendResponse{}, fmt.Errorf("files.completeUploadExternal status=%d %s", resp.Status, done.Error)
+	}
+	return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+}
+
 func (*slack) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse, error) {
 	webhook, _ := req.Config["webhook_url"].(string)
 	token, _ := req.Config["bot_token"].(string)
 	channel, _ := req.Config["channel"].(string)
+
+	// 媒体附件：文件上传（bot_token 三步流程；webhook 不支持）
+	if b64, _ := req.Message.Metadata["media_base64"].(string); b64 != "" {
+		raw, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			return bot.SendResponse{}, fmt.Errorf("invalid media_base64: %w", err)
+		}
+		filename, _ := req.Message.Metadata["media_name"].(string)
+		return slackSendMedia(ctx, token, channel, req.Message.Content, raw, filename)
+	}
 
 	if token != "" {
 		body, _ := json.Marshal(map[string]any{"channel": channel, "text": req.Message.Content})

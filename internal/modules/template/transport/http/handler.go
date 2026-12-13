@@ -7,7 +7,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 
-	"github.com/yi-nology/octopus/internal/kernel/errors"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
 	"github.com/yi-nology/octopus/internal/kernel/pagination"
 	templateapp "github.com/yi-nology/octopus/internal/modules/template/app"
 	"github.com/yi-nology/octopus/internal/platform/auth"
@@ -28,6 +28,7 @@ func (h *Handler) Register(r *server.Hertz) {
 	r.DELETE("/api/v1/templates/:id", h.archive)
 	r.GET("/api/v1/templates/:id/export", h.exportTpl)
 	r.POST("/api/v1/templates/preview", h.preview)
+	r.POST("/api/v1/templates/import", h.importMarket)
 }
 
 // exportTpl 模板导出：回完整对象（含 content/variables），前端下载为 JSON。
@@ -71,6 +72,8 @@ type writeRequest struct {
 	Description string   `json:"description"`
 	Content     string   `json:"content"`
 	Variables   []string `json:"variables"`
+	// Visibility 可选（public/private）：PATCH 时同步发布/取消发布。
+	Visibility string `json:"visibility"`
 }
 
 func (h *Handler) create(ctx context.Context, c *app.RequestContext) {
@@ -93,12 +96,41 @@ func (h *Handler) create(ctx context.Context, c *app.RequestContext) {
 func (h *Handler) list(ctx context.Context, c *app.RequestContext) {
 	id := auth.From(c)
 	page := pagination.New(queryInt(c, "page", 1), queryInt(c, "page_size", 20))
+	// scope=market：模板市场（全员已发布模板），不按 owner 过滤
+	if c.Query("scope") == "market" {
+		result, err := h.app.ListMarket(ctx, page)
+		if err != nil {
+			httpserver.Fail(c, err)
+			return
+		}
+		httpserver.OK(c, result)
+		return
+	}
 	result, err := h.app.ListTemplates(ctx, id.UserID, id.IsAdmin, c.Query("status"), page)
 	if err != nil {
 		httpserver.Fail(c, err)
 		return
 	}
 	httpserver.OK(c, result)
+}
+
+type importRequest struct {
+	TemplateID string `json:"template_id"`
+}
+
+// importMarket 从模板市场导入（复制到自己名下，重名自动加序号）。
+func (h *Handler) importMarket(ctx context.Context, c *app.RequestContext) {
+	var req importRequest
+	if err := c.BindJSON(&req); err != nil || req.TemplateID == "" {
+		httpserver.Fail(c, kerrors.New(kerrors.CodeInvalidArgument, "template_id is required"))
+		return
+	}
+	dto, err := h.app.ImportFromMarket(ctx, auth.From(c).UserID, req.TemplateID)
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.Created(c, dto)
 }
 
 func (h *Handler) get(ctx context.Context, c *app.RequestContext) {
@@ -118,7 +150,7 @@ func (h *Handler) update(ctx context.Context, c *app.RequestContext) {
 	}
 	dto, err := h.app.UpdateTemplate(ctx, templateapp.UpdateTemplateCommand{
 		OwnerID: ownerFor(c), PublicID: c.Param("id"), Name: req.Name, Description: req.Description,
-		Content: req.Content, Variables: req.Variables,
+		Content: req.Content, Variables: req.Variables, Visibility: req.Visibility,
 	})
 	if err != nil {
 		httpserver.Fail(c, err)
