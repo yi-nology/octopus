@@ -8,6 +8,8 @@
 #   2. 告警接入   Alertmanager 风格 payload → ingest token 入口 → 渲染出站
 #   3. agent 确认 agent permission_request → 通知带确认提示行 → HTTP confirm
 #      → agent 侧 ack 轮询取回结果
+#   4. 模板市场   发布 → 跨用户导入 → 重名序号 → 私有隔离
+#   5. 媒体附件   上传 → quick send media_id → webhook 透传 media 字段
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -139,6 +141,46 @@ api -X POST "$BASE/api/v1/agent/sessions/$SESSION/confirm" -d '{"action": "appro
 ACK=$(wait_ok "agent ack" "api '$BASE/api/v1/ingest/$AGENT_TOKEN/agent/ack?session_id=demo-session-1' | jq -ce '.data.ack.action'")
 cok "agent 侧 ack 轮询取回：action=$(jq -r . <<<"$ACK")"
 
-cstep "6. 接收终端收到的全部消息（webhook bot 投递）"
+cstep "6. 模板市场 + 媒体附件（Phase 3）"
+# 6a. 发布模板到市场 → 另一身份导入（重名自动加序号）
+MKT=$(api -X POST "$BASE/api/v1/templates" -d '{
+  "name": "市场模板", "content": "📢 {{.title}}", "variables": ["title"]}' | jq -r .data.id)
+api -X PATCH "$BASE/api/v1/templates/$MKT" -d '{"visibility": "public"}' >/dev/null
+IMPORTED=$(curl -fsS -H "X-Auth-User-Id: other-user" -H 'Content-Type: application/json' \
+  -X POST "$BASE/api/v1/templates/import" -d '{"template_id": "'"$MKT"'"}')
+jq -re '.data.owner_id == "other-user" and .data.name == "市场模板"' <<<"$IMPORTED" >/dev/null \
+  || die "market import mismatch: $IMPORTED"
+# 再导入同名 → 自动序号
+AGAIN=$(curl -fsS -H "X-Auth-User-Id: other-user" -H 'Content-Type: application/json' \
+  -X POST "$BASE/api/v1/templates/import" -d '{"template_id": "'"$MKT"'"}')
+jq -re '.data.name == "市场模板 (2)"' <<<"$AGAIN" >/dev/null || die "dup suffix failed: $AGAIN"
+# 私有模板对他人不可导入（404）
+PRIV=$(api -X POST "$BASE/api/v1/templates" -d '{"name": "私有模板", "content": "x"}' | jq -r .data.id)
+CODE=$(curl -s -o /dev/null -w "%{http_code}" -H "X-Auth-User-Id: other-user" \
+  -H 'Content-Type: application/json' -X POST "$BASE/api/v1/templates/import" \
+  -d '{"template_id": "'"$PRIV"'"}')
+[ "$CODE" = "404" ] || die "private import should 404, got $CODE"
+cok "市场发布 → 跨用户导入 → 重名序号 → 私有隔离 404"
+
+# 6b. 媒体附件：上传 → quick send 带 media_id → webhook 透传 media 字段
+printf 'octopus-demo-attachment' > "$WORK/attach.txt"
+# 注意不能走 api()：它硬带 Content-Type: application/json，与 -F multipart 冲突
+MEDIA=$(curl -fsS -H "X-Auth-User-Id: demo-user" -F "file=@$WORK/attach.txt;type=text/plain" \
+  "$BASE/api/v1/media" | jq -r .data.id)
+JOB3=$(api -X POST "$BASE/api/v1/sends/quick" -d '{
+  "channel_id": "'"$CHANNEL"'",
+  "content": "带附件的演示消息",
+  "media_id": "'"$MEDIA"'"}' | jq -r .data.id)
+for i in $(seq 1 150); do
+  STATUS=$(api "$BASE/api/v1/sends/$JOB3" | jq -r .data.status)
+  [ "$STATUS" = "succeeded" ] && break
+  [ "$STATUS" = "failed" ] && { api "$BASE/api/v1/sends/$JOB3" | jq -c .data; die "media send failed"; }
+  sleep 0.2
+done
+[ "$STATUS" = "succeeded" ] || die "media send stuck in $STATUS"
+wait_ok "media passthrough at receiver" "grep -q 'b2N0b3B1cy1kZW1vLWF0dGFjaG1lbnQ' '$WORK/receiver.log'"
+cok "附件上传 → 投递 → 接收终端收到 media 字段（filename/base64 透传）"
+
+cstep "7. 接收终端收到的全部消息（webhook bot 投递）"
 cat "$WORK/receiver.log"
 cstep "完成 🎉  接入地址示例：POST $BASE/api/v1/ingest/<token>（免身份，token 即凭证）"

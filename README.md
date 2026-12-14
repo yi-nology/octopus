@@ -13,7 +13,7 @@
 集成方 API Key、Vue 3 管理台。
 
 - 🌐 官网 / 文档 / 在线 API 文档：<https://yi-nology.github.io/octopus/>
-- 🎬 可跑的端到端演示：[`demo/demo.sh`](demo/demo.sh)（一条命令跑通 发送 / 告警接入 / agent 确认 全链路）
+- 🎬 可跑的端到端演示：[`demo/demo.sh`](demo/demo.sh)（一条命令跑通 发送 / 告警接入 / agent 确认 / 模板市场 / 媒体附件全链路）
 - 🗄️ 旧版（已归档维护模式）：<https://github.com/yi-nology/octopus-v1>
 
 > English: octopus is a message template & delivery orchestration platform with sandboxed

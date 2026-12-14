@@ -49,7 +49,17 @@ func (webhook) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse,
 			_ = json.Unmarshal([]byte(v), &headers)
 		}
 	}
-	body, _ := json.Marshal(map[string]any{"content": req.Message.Content, "format": req.Message.Format})
+	bodyMap := map[string]any{"content": req.Message.Content, "format": req.Message.Format}
+	// 媒体附件透传：通用 webhook 是最开放的出站，附带 media 供集成方自行消费
+	// （base64 原样传，5MiB 附件 → ~6.7MiB base64，guest 出站 8MiB 上限内）
+	if b64, _ := req.Message.Metadata["media_base64"].(string); b64 != "" {
+		name, _ := req.Message.Metadata["media_name"].(string)
+		ctype, _ := req.Message.Metadata["media_content_type"].(string)
+		bodyMap["media"] = map[string]any{
+			"filename": name, "content_type": ctype, "base64": b64,
+		}
+	}
+	body, _ := json.Marshal(bodyMap)
 	if secret, _ := req.Config["secret"].(string); secret != "" {
 		mac := hmac.New(sha256.New, []byte(secret))
 		mac.Write(body)

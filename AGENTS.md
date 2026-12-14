@@ -254,7 +254,9 @@ instance is destroyed). Pointer/length is `(ptr<<32)|len`.
   → img 消息 content 为 JSON 字符串）、slack（`files.getUploadURLExternal` 换
   upload_url+file_id → POST 字节 → `files.completeUploadExternal` 带 channel_id+
   initial_comment 分享；webhook-only 明确报错）、discord（`payload_json` 声明
-  attachments + `files[0]` 文件 part，webhook 与 bot 端点同构）。
+  attachments + `files[0]` 文件 part，webhook 与 bot 端点同构）、
+  generic webhook（body 附 `media:{filename,content_type,base64}` 透传给集成方，
+  无附件时不带该字段保持兼容；HMAC 签名覆盖含 media 的完整 body）。
   无 webhook 的 AIBot 通道带媒体 → 400 明确报错。
 - 下载安全：`Content-Disposition: attachment` + `nosniff`，html/svg 强制
   `application/octet-stream`（防存储型 XSS）；owner scope（admin 全量）。
