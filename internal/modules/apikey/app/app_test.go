@@ -35,9 +35,6 @@ func (f *fakeRepo) GetByPublicID(_ context.Context, ownerID, publicID string) (*
 	}
 	return k, nil
 }
-func (f *fakeRepo) FindByHash(context.Context, string, string) (*domain.APIKey, error) {
-	return nil, nil
-}
 func (f *fakeRepo) FindByPrefix(_ context.Context, prefix string) ([]*domain.APIKey, error) {
 	var out []*domain.APIKey
 	for _, k := range f.byPub {

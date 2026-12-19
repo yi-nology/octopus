@@ -245,3 +245,56 @@ func TestEnqueueAndQuickWithMedia(t *testing.T) {
 }
 
 var errBoom = errors.New("boom")
+
+type fakeTerminal struct {
+	events []*domain.Job
+}
+
+func (f *fakeTerminal) OnSendTerminal(_ context.Context, j *domain.Job) {
+	f.events = append(f.events, j)
+}
+
+func TestProcessChannelUnavailableFailsAndNotifies(t *testing.T) {
+	// 投递瞬间通道被归档/删除：attempt(channel_unavailable) + MarkFailed + 终态钩子
+	jobs := &fakeJobs{job: processingJob(3)}
+	attempts := &fakeAttempts{}
+	ch := &fakeChannels{snap: enabledChannel()}
+	ch.snap.Status = "archived"
+	n := notifier.NewNoop()
+	term := &fakeTerminal{}
+	a := newApp(jobs, attempts, ch, &fakeTemplates{}, n).WithTerminalHook(term)
+
+	require.NoError(t, a.ProcessJob(context.Background(), 1))
+	require.True(t, jobs.failed, "channel unavailable is terminal, not retried")
+	require.False(t, jobs.retried)
+	require.Len(t, attempts.items, 1)
+	require.Equal(t, domain.AttemptFailed, attempts.items[0].Status)
+	require.Equal(t, "channel_unavailable", attempts.items[0].ErrorCode)
+	require.Empty(t, n.Result.Body, "no send attempted")
+	require.Len(t, term.events, 1, "terminal hook must fire for channel_unavailable")
+	require.Equal(t, domain.JobFailed, term.events[0].Status)
+}
+
+func TestProcessTerminalHookSuccessAndFailure(t *testing.T) {
+	// 成功终态 → 钩子收到 succeeded
+	jobs := &fakeJobs{job: processingJob(3)}
+	n := notifier.NewNoop()
+	n.Result = port.Result{StatusCode: 200}
+	term := &fakeTerminal{}
+	a := newApp(jobs, &fakeAttempts{}, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{}, n).
+		WithTerminalHook(term)
+	require.NoError(t, a.ProcessJob(context.Background(), 1))
+	require.Len(t, term.events, 1)
+	require.Equal(t, domain.JobSucceeded, term.events[0].Status)
+
+	// 4xx 终态失败 → 钩子收到 failed
+	jobs2 := &fakeJobs{job: processingJob(1)}
+	n2 := notifier.NewNoop()
+	n2.Result = port.Result{StatusCode: 400, Body: "bad"}
+	term2 := &fakeTerminal{}
+	a2 := newApp(jobs2, &fakeAttempts{}, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{}, n2).
+		WithTerminalHook(term2)
+	require.NoError(t, a2.ProcessJob(context.Background(), 1))
+	require.Len(t, term2.events, 1)
+	require.Equal(t, domain.JobFailed, term2.events[0].Status)
+}

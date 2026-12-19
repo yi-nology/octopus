@@ -180,7 +180,13 @@ func (a *App) Test(ctx context.Context, ownerID, publicID string) (int, error) {
 		return 0, err
 	}
 	body := a.marshalPayload(buildTestPayload(a.clock.Now()))
-	return a.post(ctx, *w, secret, domain.EventSendTest, body, 1)
+	status, err := a.post(ctx, *w, secret, domain.EventSendTest, body, 1)
+	if err != nil && status > 0 {
+		// 上游有响应但非 2xx：这是探测结果（handler 回 {upstream_status, ok:false}），
+		// 不是平台错误——只有网络层失败（status==0）才上抛
+		return status, nil
+	}
+	return status, err
 }
 
 // ---- 投递终态钩子 ----

@@ -68,21 +68,6 @@ func (r *Repository) FindByPrefix(ctx context.Context, prefix string) ([]*domain
 	return out, nil
 }
 
-// FindByHash prefix 索引定位候选 + 全量哈希精确匹配（唯一索引兜底）。
-func (r *Repository) FindByHash(ctx context.Context, prefix, keyHash string) (*domain.APIKey, error) {
-	var m APIKeyModel
-	err := r.db.WithContext(ctx).
-		Where("key_prefix = ? AND key_hash = ?", prefix, keyHash).
-		First(&m).Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return toDomain(m), nil
-}
-
 func (r *Repository) List(ctx context.Context, ownerID string, all bool, page, pageSize int) ([]*domain.APIKey, int64, error) {
 	q := r.db.WithContext(ctx).Model(&APIKeyModel{})
 	if !all {

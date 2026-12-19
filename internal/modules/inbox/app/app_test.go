@@ -124,9 +124,12 @@ func (f *fakeDigests) MarkRun(_ context.Context, id uint64, now time.Time) error
 	return nil
 }
 
-type fakeRenderer struct{}
+type fakeRenderer struct{ failByID bool }
 
-func (fakeRenderer) RenderByID(context.Context, string, string, map[string]any) (string, error) {
+func (r fakeRenderer) RenderByID(context.Context, string, string, map[string]any) (string, error) {
+	if r.failByID {
+		return "", errRender{}
+	}
 	return "rendered-digest", nil
 }
 func (fakeRenderer) RenderText(_ context.Context, content string, vars map[string]any) (string, error) {
@@ -272,3 +275,63 @@ func (failDeliverer) QuickEnqueue(context.Context, string, string, string) error
 type errSendFailed struct{}
 
 func (errSendFailed) Error() string { return "send failed" }
+
+type errRender struct{}
+
+func (errRender) Error() string { return "template not found" }
+
+func TestDigestEmptyTitleFallsBackToContentFirstLine(t *testing.T) {
+	k := newKit()
+	now := time.Now().UTC()
+	_, err := k.app.CreateDigest(context.Background(), UpsertDigestCommand{
+		OwnerID: "u1", Name: "d", ChannelID: "01JC", WindowHours: 1,
+	})
+	require.NoError(t, err)
+	// title 为空的裸文本事件：digest 行应回退到 content 首行
+	k.app.Record(context.Background(), "u1",
+		ingressdomain.Event{Source: "generic", Title: ""}, "first line here\nrest", now)
+
+	n, err := k.app.DigestTick(context.Background(), now, 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Len(t, k.del.sent, 1)
+	require.Contains(t, k.del.sent[0], "first line here")
+}
+
+func TestDigestTruncatesBeyond50(t *testing.T) {
+	k := newKit()
+	now := time.Now().UTC()
+	_, err := k.app.CreateDigest(context.Background(), UpsertDigestCommand{
+		OwnerID: "u1", Name: "d", ChannelID: "01JC", WindowHours: 1,
+	})
+	require.NoError(t, err)
+	for i := 0; i < 60; i++ {
+		k.app.Record(context.Background(), "u1", agentEvent(), "body", now.Add(time.Duration(i+1)*time.Second))
+	}
+	n, err := k.app.DigestTick(context.Background(), now, 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Len(t, k.del.sent, 1)
+	require.Contains(t, k.del.sent[0], "共 60 条")
+	require.Contains(t, k.del.sent[0], "另有 10 条", "50 截断 + 余量提示")
+	// 全部 60 条都标记消化（不只截断的 50）
+	require.Len(t, k.items.digested[0], 60)
+}
+
+func TestDigestCustomTemplateFallbackOnRenderError(t *testing.T) {
+	k := newKit()
+	k.app.renderer = fakeRenderer{failByID: true}
+	now := time.Now().UTC()
+	// templateID 指向不存在的模板：RenderByID 报错 → 回落默认模板
+	_, err := k.app.CreateDigest(context.Background(), UpsertDigestCommand{
+		OwnerID: "u1", Name: "d", ChannelID: "01JC", TemplateID: "01NOPE", WindowHours: 1,
+	})
+	require.NoError(t, err)
+	k.app.Record(context.Background(), "u1", agentEvent(), "body", now)
+
+	n, err := k.app.DigestTick(context.Background(), now, 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, n, "render fallback must not drop the digest")
+	require.Len(t, k.del.sent, 1)
+	require.Contains(t, k.del.sent[0], "共 1 条")
+}

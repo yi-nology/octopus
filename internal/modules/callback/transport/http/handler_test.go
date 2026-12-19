@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/cloudwego/hertz/pkg/app/server"
@@ -94,4 +96,84 @@ func TestWebhookCRUDOverHTTP(t *testing.T) {
 	require.Equal(t, 200, resp.Code, resp.Body.String())
 	resp = ut.PerformRequest(h.Engine, "GET", "/api/v1/webhooks", nil)
 	require.Contains(t, resp.Body.String(), `"total":0`)
+}
+
+func TestWebhookTestEndpointSendsSignedEvent(t *testing.T) {
+	var gotBody map[string]any
+	var gotEvent, gotSig string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		gotEvent = r.Header.Get("X-Octopus-Event")
+		gotSig = r.Header.Get("X-Octopus-Signature")
+		w.WriteHeader(200)
+	}))
+	defer upstream.Close()
+
+	h := newH(t)
+	resp := ut.PerformRequest(h.Engine, "POST", "/api/v1/webhooks",
+		&ut.Body{Body: bytes.NewBufferString(`{"url":"` + upstream.URL + `","secret":"s3","allow_loopback":true,"on_success":true,"on_failure":true}`),
+			Len: len(`{"url":"` + upstream.URL + `","secret":"s3","allow_loopback":true,"on_success":true,"on_failure":true}`)},
+		ut.Header{Key: "Content-Type", Value: "application/json"})
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	var created struct {
+		Data struct {
+			Webhook struct {
+				ID string `json:"id"`
+			} `json:"webhook"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+
+	resp = ut.PerformRequest(h.Engine, "POST", "/api/v1/webhooks/"+created.Data.Webhook.ID+"/test", nil)
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	var out struct {
+		Data struct {
+			UpstreamStatus int  `json:"upstream_status"`
+			OK             bool `json:"ok"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &out))
+	require.True(t, out.Data.OK)
+	require.Equal(t, 200, out.Data.UpstreamStatus)
+	require.Equal(t, "send.test", gotEvent)
+	require.NotEmpty(t, gotSig, "signature header must be present")
+	require.NotEmpty(t, gotBody, "test payload must be delivered")
+
+	// 不存在的 webhook → 404
+	resp = ut.PerformRequest(h.Engine, "POST", "/api/v1/webhooks/01NOPE/test", nil)
+	require.Equal(t, 404, resp.Code)
+}
+
+func TestWebhookTestEndpointUpstream4xxIsResultNotError(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(405)
+	}))
+	defer upstream.Close()
+
+	h := newH(t)
+	body := `{"url":"` + upstream.URL + `","allow_loopback":true,"on_success":true}`
+	resp := ut.PerformRequest(h.Engine, "POST", "/api/v1/webhooks",
+		&ut.Body{Body: bytes.NewBufferString(body), Len: len(body)},
+		ut.Header{Key: "Content-Type", Value: "application/json"})
+	require.Equal(t, 201, resp.Code)
+	var created struct {
+		Data struct {
+			Webhook struct {
+				ID string `json:"id"`
+			} `json:"webhook"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+
+	resp = ut.PerformRequest(h.Engine, "POST", "/api/v1/webhooks/"+created.Data.Webhook.ID+"/test", nil)
+	require.Equal(t, 200, resp.Code, "upstream 4xx is a probe result, not a platform error: %s", resp.Body.String())
+	var out struct {
+		Data struct {
+			UpstreamStatus int  `json:"upstream_status"`
+			OK             bool `json:"ok"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &out))
+	require.Equal(t, 405, out.Data.UpstreamStatus)
+	require.False(t, out.Data.OK)
 }
