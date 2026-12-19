@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +34,8 @@ func (c *tokenCache) set(token string, ttl time.Duration) {
 	c.token = token
 	c.expires = time.Now().Add(ttl - 300*time.Second)
 }
+
+var wechatMPAPIBase = "https://api.weixin.qq.com"
 
 type wechatMP struct {
 	cache tokenCache
@@ -70,7 +73,7 @@ func (w *wechatMP) getToken(ctx context.Context, cfg map[string]any) (string, er
 	secret, _ := cfg["app_secret"].(string)
 	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
 		Method: http.MethodGet,
-		URL:    fmt.Sprintf("https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=%s&secret=%s", appID, secret),
+		URL:    fmt.Sprintf("%s/cgi-bin/token?grant_type=client_credential&appid=%s&secret=%s", wechatMPAPIBase, appID, secret),
 	})
 	if err != nil {
 		return "", err
@@ -115,19 +118,25 @@ func (w *wechatMP) Send(ctx context.Context, req bot.SendRequest) (bot.SendRespo
 	body, _ := json.Marshal(payload)
 	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
 		Method:  http.MethodPost,
-		URL:     fmt.Sprintf("https://api.weixin.qq.com/cgi-bin/message/template/send?access_token=%s", token),
+		URL:     fmt.Sprintf("%s/cgi-bin/message/template/send?access_token=%s", wechatMPAPIBase, token),
 		Headers: map[string]string{"Content-Type": "application/json"},
 		Body:    body,
 	})
 	if err != nil {
 		return bot.SendResponse{}, err
 	}
+	if resp.Status < 200 || resp.Status >= 300 {
+		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+	}
 	var biz struct {
-		ErrCode int `json:"errcode"`
+		ErrCode int    `json:"errcode"`
+		ErrMsg  string `json:"errmsg"`
 	}
 	_ = json.Unmarshal(resp.Body, &biz)
-	if resp.Status < 200 || resp.Status >= 300 || biz.ErrCode != 0 {
-		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+	if biz.ErrCode != 0 {
+		// 业务拒绝（HTTP 200 + errcode!=0）：转 400 终结（同 dingtalk_bot/dingtalk_work/wechat_app）
+		return bot.SendResponse{StatusCode: 400, Body: string(resp.Body)},
+			fmt.Errorf("wechat mp errcode=%d %s", biz.ErrCode, strings.TrimSpace(biz.ErrMsg))
 	}
 	return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
 }

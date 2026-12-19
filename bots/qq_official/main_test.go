@@ -12,45 +12,83 @@ import (
 	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
-func TestQQOfficialTokenFlowAndGroupSend(t *testing.T) {
-	var tokenBody map[string]any
-	var sendAuth, sendPath string
-	var sendBody map[string]any
-	mux := http.NewServeMux()
-	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&tokenBody)
-		w.WriteHeader(200)
-		_, _ = w.Write([]byte(`{"access_token":"qq-tok"}`))
-	})
-	mux.HandleFunc("/send", func(w http.ResponseWriter, r *http.Request) {
-		sendAuth = r.Header.Get("Authorization")
-		sendPath = r.URL.Path
-		_ = json.NewDecoder(r.Body).Decode(&sendBody)
-		w.WriteHeader(200)
-		_, _ = w.Write([]byte(`{}`))
-	})
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
+type fakeQQ struct {
+	tokenBody   map[string]any
+	sendPaths   []string
+	sendBody    map[string]any
+	sendHeaders http.Header
+}
 
-	// 生产 URL 是常量；用 SDK 层注入不了，这里通过 Validate + 端点构造逻辑间接验证。
-	// Send 的两条 HTTP 调用已由 wasm 加载测试 + host HTTP E2E 覆盖路径；
-	// 此处钉住 msg_seq 自增与 validate。
-	require.NoError(t, qqOfficial{}.Validate(map[string]any{
-		"app_id": "id", "app_secret": "s", "target_type": "group", "target_id": "g1",
+func newQQServer(t *testing.T, f *fakeQQ, sendReply string) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/app/getAppAccessToken" {
+			_ = json.NewDecoder(r.Body).Decode(&f.tokenBody)
+			_, _ = w.Write([]byte(`{"access_token":"TK","expires_in":7200}`))
+			return
+		}
+		f.sendPaths = append(f.sendPaths, r.URL.Path)
+		f.sendHeaders = r.Header
+		_ = json.NewDecoder(r.Body).Decode(&f.sendBody)
+		_, _ = w.Write([]byte(sendReply))
 	}))
-	require.Error(t, qqOfficial{}.Validate(nil))
-	require.Error(t, qqOfficial{}.Validate(map[string]any{
-		"app_id": "id", "app_secret": "s", "target_type": "bad", "target_id": "g",
+	origToken, origAPI := qqTokenBase, qqAPIBase
+	qqTokenBase, qqAPIBase = srv.URL, srv.URL
+	t.Cleanup(func() { qqTokenBase, qqAPIBase = origToken, origAPI; srv.Close() })
+}
+
+func qqReq(targetType string) bot.SendRequest {
+	return bot.SendRequest{
+		Config: map[string]any{
+			"app_id": "102", "app_secret": "sec",
+			"target_type": targetType, "target_id": "T1",
+		},
+		Message: bot.Message{Content: "hello"},
+	}
+}
+
+func TestQQChannelSend(t *testing.T) {
+	f := &fakeQQ{}
+	newQQServer(t, f, `{"id":"m1"}`)
+
+	resp, err := (qqOfficial{}).Send(context.Background(), qqReq("channel"))
+	require.NoError(t, err)
+	require.Equal(t, 200, resp.StatusCode)
+	require.Equal(t, "102", f.tokenBody["appId"])
+	require.Equal(t, []string{"/channels/T1/messages"}, f.sendPaths)
+	require.Equal(t, "QQBot TK", f.sendHeaders.Get("Authorization"))
+	require.Equal(t, "102", f.sendHeaders.Get("X-Union-Appid"), "channel mode requires X-Union-Appid")
+	require.Equal(t, "hello", f.sendBody["content"])
+	require.Equal(t, float64(0), f.sendBody["msg_type"])
+}
+
+func TestQQGroupAndC2CUseMsgSeq(t *testing.T) {
+	f := &fakeQQ{}
+	newQQServer(t, f, `{"id":"m1"}`)
+
+	_, err := (qqOfficial{}).Send(context.Background(), qqReq("group"))
+	require.NoError(t, err)
+	require.Equal(t, []string{"/v2/groups/T1/messages"}, f.sendPaths)
+	seq1, ok := f.sendBody["msg_seq"].(float64)
+	require.True(t, ok, "group sends must carry msg_seq")
+
+	_, err = (qqOfficial{}).Send(context.Background(), qqReq("c2c"))
+	require.NoError(t, err)
+	require.Equal(t, []string{"/v2/groups/T1/messages", "/v2/users/T1/messages"}, f.sendPaths)
+	seq2 := f.sendBody["msg_seq"].(float64)
+	require.Greater(t, seq2, seq1, "msg_seq must increase across sends")
+}
+
+func TestQQTokenMissingFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// HTTP 200 但无 access_token（QQ 侧错误体形态）——绝不能当成功
+		_, _ = w.Write([]byte(`{"code":11244,"message":"invalid appid"}`))
 	}))
+	origToken := qqTokenBase
+	qqTokenBase = srv.URL
+	t.Cleanup(func() { qqTokenBase = origToken; srv.Close() })
 
-	first := msgSeq.Add(1)
-	second := msgSeq.Add(1)
-	require.Equal(t, first+1, second)
-
-	_ = tokenBody
-	_ = sendAuth
-	_ = sendPath
-	_ = sendBody
-	_ = bot.APIV1
-	_ = context.Background()
+	_, err := (qqOfficial{}).Send(context.Background(), qqReq("channel"))
+	require.Error(t, err, "missing access_token must not be reported as success")
+	require.Contains(t, err.Error(), "access token")
 }

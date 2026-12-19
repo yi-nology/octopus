@@ -6,12 +6,18 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync/atomic"
 
 	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
 var msgSeq atomic.Int64
+
+var (
+	qqTokenBase = "https://bots.qq.com"
+	qqAPIBase   = "https://api.sgroup.qq.com"
+)
 
 type qqOfficial struct{}
 
@@ -55,7 +61,7 @@ func (qqOfficial) Send(ctx context.Context, req bot.SendRequest) (bot.SendRespon
 	// 1) getAppAccessToken
 	tokenReq, _ := json.Marshal(map[string]any{"appId": appID, "clientSecret": appSecret})
 	tokenResp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
-		Method: http.MethodPost, URL: "https://bots.qq.com/app/getAppAccessToken",
+		Method: http.MethodPost, URL: qqTokenBase + "/app/getAppAccessToken",
 		Headers: map[string]string{"Content-Type": "application/json"},
 		Body:    tokenReq,
 	})
@@ -65,12 +71,17 @@ func (qqOfficial) Send(ctx context.Context, req bot.SendRequest) (bot.SendRespon
 	var token struct {
 		AccessToken string `json:"access_token"`
 	}
-	if err := json.Unmarshal(tokenResp.Body, &token); err != nil || token.AccessToken == "" {
-		return bot.SendResponse{StatusCode: tokenResp.Status, Body: string(tokenResp.Body)}, nil
+	if err := json.Unmarshal(tokenResp.Body, &token); err != nil {
+		return bot.SendResponse{}, fmt.Errorf("parse app access token: %w", err)
+	}
+	if token.AccessToken == "" {
+		// 拿不到 token 绝不能当成功（QQ 侧错误体也可能是 HTTP 200）
+		return bot.SendResponse{StatusCode: tokenResp.Status, Body: string(tokenResp.Body)},
+			fmt.Errorf("get app access token failed: status=%d body=%s", tokenResp.Status, strings.TrimSpace(string(tokenResp.Body)))
 	}
 
 	// 2) send
-	endpoint := "https://api.sgroup.qq.com"
+	endpoint := qqAPIBase
 	payload := map[string]any{"content": req.Message.Content, "msg_type": 0}
 	headers := map[string]string{
 		"Content-Type":  "application/json",

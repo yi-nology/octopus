@@ -9,6 +9,8 @@ import (
 	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
+var lineAPIBase = "https://api.line.me"
+
 type line struct{}
 
 func (line) Manifest() bot.Manifest {
@@ -41,7 +43,7 @@ func (line) Send(ctx context.Context, req bot.SendRequest) (bot.SendResponse, er
 		"messages": []map[string]any{{"type": "text", "text": req.Message.Content}},
 	})
 	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
-		Method: http.MethodPost, URL: "https://api.line.me/v2/bot/message/push",
+		Method: http.MethodPost, URL: lineAPIBase + "/v2/bot/message/push",
 		Headers: map[string]string{
 			"Content-Type":  "application/json",
 			"Authorization": "Bearer " + token,

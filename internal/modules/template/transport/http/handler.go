@@ -68,8 +68,9 @@ func (h *Handler) preview(ctx context.Context, c *app.RequestContext) {
 }
 
 type writeRequest struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
+	Name string `json:"name"`
+	// Description 指针语义：PATCH 省略 = 保持，显式空串 = 清空（发布按钮只发 visibility 不擦描述）
+	Description *string  `json:"description"`
 	Content     string   `json:"content"`
 	Variables   []string `json:"variables"`
 	// Visibility 可选（public/private）：PATCH 时同步发布/取消发布。
@@ -82,8 +83,12 @@ func (h *Handler) create(ctx context.Context, c *app.RequestContext) {
 		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
 		return
 	}
+	desc := ""
+	if req.Description != nil {
+		desc = *req.Description
+	}
 	dto, err := h.app.CreateTemplate(ctx, templateapp.CreateTemplateCommand{
-		OwnerID: auth.From(c).UserID, Name: req.Name, Description: req.Description,
+		OwnerID: auth.From(c).UserID, Name: req.Name, Description: desc,
 		Content: req.Content, Variables: req.Variables,
 	})
 	if err != nil {

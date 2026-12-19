@@ -26,10 +26,12 @@ type CreateTemplateCommand struct {
 }
 
 type UpdateTemplateCommand struct {
-	OwnerID     string
-	PublicID    string
-	Name        string
-	Description string
+	OwnerID  string
+	PublicID string
+	Name     string
+	// Description 指针语义：nil = 保持原值，非 nil（含空串）= 覆盖。
+	// 前端发布/取消发布只 PATCH visibility，不能把描述擦掉。
+	Description *string
 	Content     string
 	Variables   []string
 	// Visibility 可选：非空时同步发布/取消发布（public/private）。
@@ -81,7 +83,10 @@ func (a *App) UpdateTemplate(ctx context.Context, cmd UpdateTemplateCommand) (*T
 	if name == "" {
 		name = tpl.Name
 	}
-	desc := cmd.Description
+	desc := tpl.Description
+	if cmd.Description != nil {
+		desc = *cmd.Description
+	}
 	content := cmd.Content
 	if content == "" {
 		content = tpl.Content
@@ -205,7 +210,8 @@ func (a *App) ImportFromMarket(ctx context.Context, ownerID, sourcePublicID stri
 		return nil, domain.ErrNotFound
 	}
 	name := src.Name
-	for i := 2; i <= 10; i++ {
+	// 依次尝试原名、 (2)… (10)；i=10 尝试 (10) 后放弃
+	for i := 1; i <= 10; i++ {
 		dto, err := a.CreateTemplate(ctx, CreateTemplateCommand{
 			OwnerID: ownerID, Name: name, Description: src.Description,
 			Content: src.Content, Variables: src.Variables,
@@ -216,7 +222,7 @@ func (a *App) ImportFromMarket(ctx context.Context, ownerID, sourcePublicID stri
 		if !stderrors.Is(err, domain.ErrNameConflict) {
 			return nil, err
 		}
-		name = fmt.Sprintf("%s (%d)", src.Name, i)
+		name = fmt.Sprintf("%s (%d)", src.Name, i+1)
 	}
 	return nil, domain.ErrNameConflict
 }

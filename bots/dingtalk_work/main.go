@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,6 +33,8 @@ func (c *tokenCache) set(token string, ttl time.Duration) {
 	c.token = token
 	c.expires = time.Now().Add(ttl - 300*time.Second)
 }
+
+var dingtalkWorkAPIBase = "https://oapi.dingtalk.com"
 
 type dingtalkWork struct{ cache tokenCache }
 
@@ -68,7 +71,7 @@ func (d *dingtalkWork) getToken(ctx context.Context, cfg map[string]any) (string
 	body, _ := json.Marshal(map[string]any{"appkey": appKey, "appsecret": secret})
 	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
 		Method:  http.MethodPost,
-		URL:     "https://oapi.dingtalk.com/gettoken",
+		URL:     dingtalkWorkAPIBase + "/gettoken",
 		Headers: map[string]string{"Content-Type": "application/json"},
 		Body:    body,
 	})
@@ -129,19 +132,25 @@ func (d *dingtalkWork) Send(ctx context.Context, req bot.SendRequest) (bot.SendR
 	body, _ := json.Marshal(payload)
 	resp, err := bot.HTTPDo(ctx, bot.HTTPRequest{
 		Method:  http.MethodPost,
-		URL:     fmt.Sprintf("https://oapi.dingtalk.com/topapi/message/corpconversation/asyncsend_v2?access_token=%s", token),
+		URL:     fmt.Sprintf("%s/topapi/message/corpconversation/asyncsend_v2?access_token=%s", dingtalkWorkAPIBase, token),
 		Headers: map[string]string{"Content-Type": "application/json"},
 		Body:    body,
 	})
 	if err != nil {
 		return bot.SendResponse{}, err
 	}
+	if resp.Status < 200 || resp.Status >= 300 {
+		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+	}
 	var biz struct {
-		ErrCode int `json:"errcode"`
+		ErrCode int    `json:"errcode"`
+		ErrMsg  string `json:"errmsg"`
 	}
 	_ = json.Unmarshal(resp.Body, &biz)
-	if resp.Status < 200 || resp.Status >= 300 || biz.ErrCode != 0 {
-		return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
+	if biz.ErrCode != 0 {
+		// 业务拒绝（HTTP 200 + errcode!=0）：转 400 终结，不消耗重试预算（同 dingtalk_bot）
+		return bot.SendResponse{StatusCode: 400, Body: string(resp.Body)},
+			fmt.Errorf("dingtalk work errcode=%d %s", biz.ErrCode, strings.TrimSpace(biz.ErrMsg))
 	}
 	return bot.SendResponse{StatusCode: resp.Status, Body: string(resp.Body)}, nil
 }

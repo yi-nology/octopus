@@ -228,3 +228,72 @@ func TestTemplateMarketPrivateIsolation(t *testing.T) {
 		`{"visibility":"everyone"}`)
 	require.Equal(t, 400, resp.Code, resp.Body.String())
 }
+
+func TestTemplatePartialPatchKeepsDescription(t *testing.T) {
+	h := newTestHandler(t)
+
+	resp := performJSON(t, h, "POST", "/api/v1/templates",
+		`{"name":"desc-tpl","description":"原描述","content":"hi {{.name}}","variables":["name"]}`)
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	var created struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+
+	// 只 PATCH visibility（前端发布按钮的形态）：描述必须保留
+	resp = performJSON(t, h, "PATCH", "/api/v1/templates/"+created.Data.ID, `{"visibility":"public"}`)
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	var patched struct {
+		Data struct {
+			Description string `json:"description"`
+			Visibility  string `json:"visibility"`
+			Name        string `json:"name"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &patched))
+	require.Equal(t, "原描述", patched.Data.Description, "partial PATCH must not wipe description")
+	require.Equal(t, "public", patched.Data.Visibility)
+	require.Equal(t, "desc-tpl", patched.Data.Name)
+
+	// 显式空串 = 清空
+	resp = performJSON(t, h, "PATCH", "/api/v1/templates/"+created.Data.ID, `{"description":""}`)
+	require.Equal(t, 200, resp.Code)
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &patched))
+	require.Equal(t, "", patched.Data.Description)
+	require.Equal(t, "public", patched.Data.Visibility, "visibility untouched by description-only PATCH")
+}
+
+func TestTemplateImportSuffixRange(t *testing.T) {
+	h := newTestHandler(t)
+
+	resp := performJSON(t, h, "POST", "/api/v1/templates",
+		`{"name":"dup","content":"x"}`)
+	require.Equal(t, 201, resp.Code)
+	var created struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+	resp = performJSON(t, h, "PATCH", "/api/v1/templates/"+created.Data.ID, `{"visibility":"public"}`)
+	require.Equal(t, 200, resp.Code)
+
+	importOnce := func() *ut.ResponseRecorder {
+		return ut.PerformRequest(h.Engine, "POST", "/api/v1/templates/import",
+			&ut.Body{Body: bytes.NewBufferString(`{"template_id":"` + created.Data.ID + `"}`),
+				Len: len(`{"template_id":"` + created.Data.ID + `"}`)},
+			ut.Header{Key: "Content-Type", Value: "application/json"},
+			ut.Header{Key: "X-Auth-User-Id", Value: "importer"})
+	}
+	// importer 名下：原名 + (2)…(10) 共 10 次成功（回归 off-by-one：(10) 之前从未被尝试）
+	for i := 0; i < 10; i++ {
+		r := importOnce()
+		require.Equal(t, 201, r.Code, "import #%d: %s", i+1, r.Body.String())
+	}
+	// 第 11 次：全部占位 → 409
+	r := importOnce()
+	require.Equal(t, 409, r.Code, r.Body.String())
+	require.Contains(t, r.Body.String(), "template_name_conflict")
+}
