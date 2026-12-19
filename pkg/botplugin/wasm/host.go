@@ -119,7 +119,15 @@ func New(ctx context.Context, dir string, opts Options) (*Host, error) {
 func (h *Host) Manifests() []botplugin.Manifest {
 	out := make([]botplugin.Manifest, 0, len(h.order))
 	for _, name := range h.order {
-		out = append(out, h.plugins[name].manifest)
+		// nil slice 归一化为空 slice：JSON 输出 [] 而非 null（前端契约稳定）
+		m := h.plugins[name].manifest
+		if m.SecretFields == nil {
+			m.SecretFields = []string{}
+		}
+		if m.Capabilities.Network == nil {
+			m.Capabilities.Network = []string{}
+		}
+		out = append(out, m)
 	}
 	return out
 }
@@ -129,7 +137,15 @@ func (h *Host) Manifest(name string) (botplugin.Manifest, bool) {
 	if !ok {
 		return botplugin.Manifest{}, false
 	}
-	return p.manifest, true
+	// 与 Manifests() 同口径归一化：JSON 契约稳定为数组
+	m := p.manifest
+	if m.SecretFields == nil {
+		m.SecretFields = []string{}
+	}
+	if m.Capabilities.Network == nil {
+		m.Capabilities.Network = []string{}
+	}
+	return m, true
 }
 
 func (h *Host) Close(ctx context.Context) error {

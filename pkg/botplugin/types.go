@@ -12,12 +12,13 @@ type APIVersion string
 const APIV1 APIVersion = "botplugin/v1"
 
 type Capabilities struct {
-	Send    bool     `json:"send"`
-	Receive bool     `json:"receive"`
-	Stream  bool     `json:"stream"`
-	Card    bool     `json:"card"`
-	Media   bool     `json:"media"`
-	Network []string `json:"network,omitempty"`
+	Send    bool `json:"send"`
+	Receive bool `json:"receive"`
+	Stream  bool `json:"stream"`
+	Card    bool `json:"card"`
+	Media   bool `json:"media"`
+	// Network 不带 omitempty：空也序列化为 []，前端契约稳定为数组（nil→null 曾崩过 Bots 页）
+	Network []string `json:"network"`
 }
 
 type ConfigField struct {

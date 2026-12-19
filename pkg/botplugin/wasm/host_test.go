@@ -107,7 +107,17 @@ func TestManifestJSONRoundTrip(t *testing.T) {
 	require.True(t, ok)
 	raw, _ := json.Marshal(m)
 	require.Contains(t, string(raw), `"api_version":"botplugin/v1"`)
-	require.Nil(t, m.SecretFields)
+	// nil slice 已归一化：JSON 输出 [] 而非 null（前端 Bots 页曾因 null.includes 崩过）
+	require.Contains(t, string(raw), `"secret_fields":[]`, "nil slice must serialize as [] not null")
+	require.NotNil(t, m.SecretFields)
+	require.NotNil(t, m.Capabilities.Network)
+
+	// Manifests() 同口径
+	for _, mm := range h.Manifests() {
+		b, _ := json.Marshal(mm)
+		require.NotContains(t, string(b), `"secret_fields":null`)
+		require.NotContains(t, string(b), `"network":null`)
+	}
 }
 
 func TestHostRejectsLoopbackWithoutCapability(t *testing.T) {
