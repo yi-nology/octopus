@@ -244,6 +244,9 @@ instance is destroyed). Pointer/length is `(ptr<<32)|len`.
 
 ## Media attachments（媒体附件）
 
+- guest 内存默认 1024 pages（64MiB）：5MiB 附件出站的 guest 峰值 ≈ base64 尺寸
+  ×3（ABI 拷入 + json 解析 + 拷出 ≈ 20MiB+），512（32MiB）实测 trap（e2e 钉住）；
+  显式配置更低会覆盖默认，容器/本地/demo 配置已同步。
 - `media_assets`（迁移 `20261212_11_media`）：字节整列入库（随行删除，无磁盘配置）；
   单附件 ≤5MiB——投递时 base64 进 `send_jobs.payload` 的 metadata，guest HTTP
   出站 8MiB 上限留余量；上传 multipart 字段 `file`。

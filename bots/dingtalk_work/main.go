@@ -6,37 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
-type tokenCache struct {
-	mu      sync.Mutex
-	token   string
-	expires time.Time
-}
-
-func (c *tokenCache) get() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if time.Now().Before(c.expires) {
-		return c.token
-	}
-	return ""
-}
-
-func (c *tokenCache) set(token string, ttl time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.token = token
-	c.expires = time.Now().Add(ttl - 300*time.Second)
-}
-
 var dingtalkWorkAPIBase = "https://oapi.dingtalk.com"
 
-type dingtalkWork struct{ cache tokenCache }
+type dingtalkWork struct{ cache bot.TokenCache }
 
 func (d *dingtalkWork) Manifest() bot.Manifest {
 	return bot.Manifest{
@@ -63,7 +40,7 @@ func (d *dingtalkWork) Validate(cfg map[string]any) error {
 }
 
 func (d *dingtalkWork) getToken(ctx context.Context, cfg map[string]any) (string, error) {
-	if t := d.cache.get(); t != "" {
+	if t := d.cache.Get(); t != "" {
 		return t, nil
 	}
 	appKey, _ := cfg["app_key"].(string)
@@ -94,7 +71,7 @@ func (d *dingtalkWork) getToken(ctx context.Context, cfg map[string]any) (string
 	if ttl <= 0 {
 		ttl = 7200 * time.Second
 	}
-	d.cache.set(parsed.AccessToken, ttl)
+	d.cache.Set(parsed.AccessToken, ttl)
 	return parsed.AccessToken, nil
 }
 

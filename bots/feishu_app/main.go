@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
@@ -17,29 +16,7 @@ import (
 // feishuAPIBase 便于测试覆盖（生产默认飞书开放平台）。
 var feishuAPIBase = "https://open.feishu.cn"
 
-type tokenCache struct {
-	mu      sync.Mutex
-	token   string
-	expires time.Time
-}
-
-func (c *tokenCache) get() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if time.Now().Before(c.expires) {
-		return c.token
-	}
-	return ""
-}
-
-func (c *tokenCache) set(token string, ttl time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.token = token
-	c.expires = time.Now().Add(ttl - 300*time.Second)
-}
-
-type feishuApp struct{ cache tokenCache }
+type feishuApp struct{ cache bot.TokenCache }
 
 func (f *feishuApp) Manifest() bot.Manifest {
 	return bot.Manifest{
@@ -69,7 +46,7 @@ func (f *feishuApp) Validate(cfg map[string]any) error {
 }
 
 func (f *feishuApp) getToken(ctx context.Context, cfg map[string]any) (string, error) {
-	if t := f.cache.get(); t != "" {
+	if t := f.cache.Get(); t != "" {
 		return t, nil
 	}
 	appID, _ := cfg["app_id"].(string)
@@ -100,7 +77,7 @@ func (f *feishuApp) getToken(ctx context.Context, cfg map[string]any) (string, e
 	if ttl <= 0 {
 		ttl = 7200 * time.Second
 	}
-	f.cache.set(parsed.TenantAccessToken, ttl)
+	f.cache.Set(parsed.TenantAccessToken, ttl)
 	return parsed.TenantAccessToken, nil
 }
 

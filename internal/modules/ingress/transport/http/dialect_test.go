@@ -190,3 +190,32 @@ func TestTranslateNtfyActions(t *testing.T) {
 	require.NotContains(t, ev.Vars["message"], "broadcast", "未知 action 类型不渲染")
 	require.Contains(t, ev.Vars["actions"], `"type":"http"`, "actions JSON 透进 vars 供模板使用")
 }
+
+// Slack attachments 老形态（Grafana/遗留工具）：text→blocks→attachments 抽取链
+func TestTranslateSlackAttachmentsOnly(t *testing.T) {
+	c := app.NewContext(0)
+	c.Request.SetBody([]byte(`{"attachments":[
+		{"title":"Firing: HighCPU","text":"CPU > 90% on prod-1","fallback":"HighCPU fired"},
+		{"fallback":"Resolved"}]}`))
+	ev, err := translateSlack(c)
+	require.NoError(t, err)
+	require.Contains(t, ev.Vars["message"], "Firing: HighCPU")
+	require.Contains(t, ev.Vars["message"], "CPU > 90% on prod-1")
+	require.Contains(t, ev.Vars["message"], "Resolved", "fallback used when text empty")
+}
+
+// 飞书 post 富文本（官方机器人常用形态）
+func TestTranslateFeishuPost(t *testing.T) {
+	c := app.NewContext(0)
+	c.Request.SetBody([]byte(`{"msg_type":"post","content":{"post":{
+		"title":"部署通知",
+		"content":[[{"tag":"text","text":"服务 api 已发布"},{"tag":"a","text":"查看详情","href":"http://x"}],
+		           [{"tag":"text","text":"版本 v1.2.3"}]]}}}`))
+	ev, err := translateRobot(c, "feishu")
+	require.NoError(t, err)
+	require.Equal(t, "部署通知", ev.Title)
+	require.Contains(t, ev.Vars["message"], "服务 api 已发布")
+	require.Contains(t, ev.Vars["message"], "查看详情")
+	require.Contains(t, ev.Vars["message"], "版本 v1.2.3")
+	require.Equal(t, "post", ev.Labels["msg_type"])
+}

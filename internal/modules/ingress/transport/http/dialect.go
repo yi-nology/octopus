@@ -220,6 +220,12 @@ func translateSlack(c *app.RequestContext) (domain.Event, error) {
 				Text string `json:"text"`
 			} `json:"text"`
 		} `json:"blocks"`
+		// attachments 老形态（Grafana/大量遗留工具）：text → blocks → attachments 抽取链
+		Attachments []struct {
+			Text     string `json:"text"`
+			Fallback string `json:"fallback"`
+			Title    string `json:"title"`
+		} `json:"attachments"`
 	}
 	if err := json.Unmarshal(c.Request.Body(), &p); err != nil {
 		return domain.Event{}, fmt.Errorf("invalid slack webhook payload: %w", err)
@@ -233,6 +239,26 @@ func translateSlack(c *app.RequestContext) (domain.Event, error) {
 					b.WriteString("\n")
 				}
 				b.WriteString(blk.Text.Text)
+			}
+		}
+		p.Text = b.String()
+	}
+	if strings.TrimSpace(p.Text) == "" {
+		// attachments-only 载荷：text 优先，fallback/title 兜底
+		var b strings.Builder
+		for _, att := range p.Attachments {
+			txt := att.Text
+			if strings.TrimSpace(txt) == "" {
+				txt = att.Fallback
+			}
+			if att.Title != "" && !strings.Contains(txt, att.Title) {
+				txt = att.Title + "\n" + txt
+			}
+			if strings.TrimSpace(txt) != "" {
+				if b.Len() > 0 {
+					b.WriteString("\n")
+				}
+				b.WriteString(txt)
 			}
 		}
 		p.Text = b.String()
@@ -391,8 +417,13 @@ func translateRobot(c *app.RequestContext, source string) (domain.Event, error) 
 			message = nestedString(m, "markdown", "content")
 		}
 	case "feishu":
-		if msgType == "text" {
+		switch msgType {
+		case "text":
 			message = nestedString(m, "content", "text")
+		case "post":
+			// post 富文本：content.post.title + 递归拼接 text 节点
+			title = nestedString(m, "content", "post", "title")
+			message = flattenFeishuPost(m["content"])
 		}
 	}
 	if strings.TrimSpace(message) == "" {
@@ -421,6 +452,36 @@ func translateRobot(c *app.RequestContext, source string) (domain.Event, error) 
 		Labels: labels, Vars: vars,
 		DefaultTemplate: domain.DefaultEventTemplate,
 	}, nil
+}
+
+// flattenFeishuPost 递归拼接飞书 post 富文本里的所有 text 节点（保留换行结构，
+// 链接/emoji 等 tag 的 text 字段一并提取，不丢内容）。
+func flattenFeishuPost(v any) string {
+	var b strings.Builder
+	var walk func(x any)
+	walk = func(x any) {
+		switch t := x.(type) {
+		case map[string]any:
+			if txt, ok := t["text"].(string); ok {
+				if b.Len() > 0 {
+					b.WriteString(" ")
+				}
+				b.WriteString(txt)
+				return
+			}
+			for _, key := range []string{"post", "content", "elements"} {
+				if child, ok := t[key]; ok {
+					walk(child)
+				}
+			}
+		case []any:
+			for _, item := range t {
+				walk(item)
+			}
+		}
+	}
+	walk(v)
+	return strings.TrimSpace(b.String())
 }
 
 func nestedString(m map[string]any, keys ...string) string {

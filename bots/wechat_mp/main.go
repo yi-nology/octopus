@@ -6,39 +6,15 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
-// tokenCache 实例内 access_token 缓存（提前 300s 失效）。
-type tokenCache struct {
-	mu      sync.Mutex
-	token   string
-	expires time.Time
-}
-
-func (c *tokenCache) get() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if time.Now().Before(c.expires) {
-		return c.token
-	}
-	return ""
-}
-
-func (c *tokenCache) set(token string, ttl time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.token = token
-	c.expires = time.Now().Add(ttl - 300*time.Second)
-}
-
 var wechatMPAPIBase = "https://api.weixin.qq.com"
 
 type wechatMP struct {
-	cache tokenCache
+	cache bot.TokenCache
 }
 
 func (w *wechatMP) Manifest() bot.Manifest {
@@ -66,7 +42,7 @@ func (w *wechatMP) Validate(cfg map[string]any) error {
 }
 
 func (w *wechatMP) getToken(ctx context.Context, cfg map[string]any) (string, error) {
-	if t := w.cache.get(); t != "" {
+	if t := w.cache.Get(); t != "" {
 		return t, nil
 	}
 	appID, _ := cfg["app_id"].(string)
@@ -94,7 +70,7 @@ func (w *wechatMP) getToken(ctx context.Context, cfg map[string]any) (string, er
 	if ttl <= 0 {
 		ttl = 7200 * time.Second
 	}
-	w.cache.set(parsed.AccessToken, ttl)
+	w.cache.Set(parsed.AccessToken, ttl)
 	return parsed.AccessToken, nil
 }
 

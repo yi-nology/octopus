@@ -50,7 +50,7 @@ database:
   dsn: "file:${WORK}/demo.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
 auth: {dev_user_id: "demo-user"}
 encryption: {key: "octopus-demo-key"}
-bots: {dir: "$WORK/bots", max_instances: 2, memory_pages: 512, call_timeout: 30s}
+bots: {dir: "$WORK/bots", max_instances: 2, memory_pages: 1024, call_timeout: 30s}
 outbox: {interval: 500ms, batch_size: 20, max_attempts: 5, stale_after: 5m}
 EOF
 DEMO_RECV_ADDR=":${DEMO_RECV_PORT}" "$WORK/receiver" > "$WORK/receiver.log" 2>&1 &

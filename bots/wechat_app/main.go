@@ -6,37 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	bot "github.com/yi-nology/octopus/sdk/go/botplugin"
 )
 
-type tokenCache struct {
-	mu      sync.Mutex
-	token   string
-	expires time.Time
-}
-
-func (c *tokenCache) get() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if time.Now().Before(c.expires) {
-		return c.token
-	}
-	return ""
-}
-
-func (c *tokenCache) set(token string, ttl time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.token = token
-	c.expires = time.Now().Add(ttl - 300*time.Second)
-}
-
 var wechatAppAPIBase = "https://qyapi.weixin.qq.com"
 
-type wechatApp struct{ cache tokenCache }
+type wechatApp struct{ cache bot.TokenCache }
 
 func (w *wechatApp) Manifest() bot.Manifest {
 	return bot.Manifest{
@@ -66,7 +43,7 @@ func (w *wechatApp) Validate(cfg map[string]any) error {
 }
 
 func (w *wechatApp) getToken(ctx context.Context, cfg map[string]any) (string, error) {
-	if t := w.cache.get(); t != "" {
+	if t := w.cache.Get(); t != "" {
 		return t, nil
 	}
 	corpID, _ := cfg["corp_id"].(string)
@@ -94,7 +71,7 @@ func (w *wechatApp) getToken(ctx context.Context, cfg map[string]any) (string, e
 	if ttl <= 0 {
 		ttl = 7200 * time.Second
 	}
-	w.cache.set(parsed.AccessToken, ttl)
+	w.cache.Set(parsed.AccessToken, ttl)
 	return parsed.AccessToken, nil
 }
 
