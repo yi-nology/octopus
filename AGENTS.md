@@ -127,6 +127,10 @@ imports `modules`; bot plugins never import `internal/...`.
   receive-capable types (`channelApp.ListSnapshots`, system scope, decrypted
   config), starts loops, restarts on `updated_at` change, stops on
   disable/archive; per-channel failures never abort the sweep.
+- **单实例约束**：receive manager 无跨实例互斥（光标在进程内存、无分布式锁）。
+  多副本部署会为同一通道各开一条 loop → 同一消息被消费两次（重复回复/重复
+  inbox 记录；指令 Confirm 有状态机幂等，无副作用）。outbox 有 claim CAS 多实例
+  安全；**receive-capable 通道存在时部署必须单副本**（或用 k8s 单副本 Deployment）。
 - Loop: `bot_receive` → deliver messages synchronously → next poll. Guest
   errors back off 1s→30s on the same instance; traps/call timeouts destroy and
   recreate the instance. Metrics: `octopus_bot_receive_total{bot,status}`,
