@@ -91,7 +91,8 @@ func (c *Config) applyDefaults() {
 		c.Bots.MaxInstances = 4
 	}
 	if c.Bots.MemoryPages == 0 {
-		c.Bots.MemoryPages = 512
+		// 见 pkg/botplugin/wasm/host.go：1024 是 5MiB 附件出站的实测下限
+		c.Bots.MemoryPages = 1024
 	}
 	if c.Bots.CallTimeout == 0 {
 		c.Bots.CallTimeout = 30 * time.Second

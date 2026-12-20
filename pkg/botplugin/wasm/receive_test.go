@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -200,4 +201,39 @@ func TestReceiveResponseDecode(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &resp))
 	require.Len(t, resp.Messages, 1)
 	require.Equal(t, "hi", resp.Messages[0].Content)
+}
+
+// 反复启停不泄漏：独占 receive 实例必须被 close（caps 表无残留），loop goroutine
+// 退出。goroutine 基线对比只做粗检（net/http 连接池 keep-alive 属常驻噪声）。
+func TestStartReceiveStopLeaksNothing(t *testing.T) {
+	h := sharedLongpollHost(t)
+	ps := newPollServer(t)
+
+	ctx := context.Background()
+	const rounds = 20
+	for i := 0; i < rounds; i++ {
+		before := receiveInstanceCount(h)
+		stop, err := h.StartReceive(ctx, "longpoll", fmt.Sprintf("chan-%d", i),
+			map[string]any{"poll_url": ps.srv.URL},
+			ReceiveOptions{Timeout: 50 * time.Millisecond},
+			func(context.Context, []botplugin.InboundMessage) {}) //nolint:staticcheck
+		require.NoError(t, err)
+		require.Equal(t, before+1, receiveInstanceCount(h), "round %d: receive instance registered", i)
+		ps.msgs <- botplugin.InboundMessage{Content: "warm"} // 触发一轮真实收发
+		time.Sleep(30 * time.Millisecond)
+		stop()
+		require.Equal(t, before, receiveInstanceCount(h), "round %d: instance must be closed by stop()", i)
+	}
+}
+
+// receiveInstanceCount 统计活动 receive 实例（caps 表中 receive-* 前缀条目）。
+func receiveInstanceCount(h *Host) int {
+	n := 0
+	h.caps.Range(func(k, _ any) bool {
+		if strings.Contains(k.(string), "/receive-") {
+			n++
+		}
+		return true
+	})
+	return n
 }

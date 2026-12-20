@@ -2,6 +2,8 @@ package mysql
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -89,4 +91,51 @@ func TestRequeueStaleAndAttempts(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, attempts, 1)
 	require.Equal(t, 500, *attempts[0].HTTPStatus)
+}
+
+// 并发认领竞争：N 个 worker 同时 ClaimNext 同一批 pending，任一 job 只能被认领一次
+// （CAS WHERE status=pending 兜底；多实例部署的正确性前提）。
+func TestClaimConcurrentNoDoubleClaim(t *testing.T) {
+	repo := newRepo(t)
+	ctx := context.Background()
+	const total = 40
+	for i := 0; i < total; i++ {
+		require.NoError(t, repo.Create(ctx, newJob(fmt.Sprintf("01J%03d", i), "")))
+	}
+
+	const workers = 8
+	var mu sync.Mutex
+	claimedIDs := make([]uint64, 0, total)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for round := 0; round < 20; round++ {
+				jobs, err := repo.ClaimNext(ctx, 5, time.Now().UTC())
+				if err != nil {
+					t.Errorf("claim: %v", err)
+					return
+				}
+				mu.Lock()
+				for _, j := range jobs {
+					claimedIDs = append(claimedIDs, j.ID)
+				}
+				mu.Unlock()
+				if len(jobs) == 0 {
+					break
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	require.Len(t, claimedIDs, total, "every pending job claimed exactly once across 8 racing workers")
+	seen := make(map[uint64]int, total)
+	for _, id := range claimedIDs {
+		seen[id]++
+	}
+	for id, n := range seen {
+		require.Equal(t, 1, n, "job %d claimed %d times", id, n)
+	}
 }

@@ -31,7 +31,10 @@ func (o *Options) defaults() {
 		o.MaxInstances = 4
 	}
 	if o.MemoryPages == 0 {
-		o.MemoryPages = 512
+		// 1024 pages = 64MiB：5MiB 附件出站的 guest 峰值约为 base64 尺寸的 3x
+		// （ABI 拷入 + json 解析 + 输出拷出 ≈ 20MiB+），512（32MiB）会 trap
+		// （实测 TestWASMWebhookSendWith5MiBMedia "runtime closed"）。
+		o.MemoryPages = 1024
 	}
 	if o.CallTimeout == 0 {
 		o.CallTimeout = 30 * time.Second
