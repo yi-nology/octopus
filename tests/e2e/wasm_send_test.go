@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -197,4 +198,120 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// 故障注入：上游异常行为下的投递语义（engine classify → 重试/终结）
+func TestWASMWebhookFaultInjection(t *testing.T) {
+	dir := t.TempDir()
+	testkit.BuildWASM(t, "./bots/webhook", filepath.Join(dir, "webhook.wasm"))
+
+	mode := int32(0) // 0=truncate, 1=reset, 2=429+retry-after
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		m := mode
+		mu.Unlock()
+		switch m {
+		case 0: // 半截 JSON（合法 HTTP 200 + 截断体）
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(200)
+			_, _ = w.Write([]byte(`{"ok":tr`))
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			panicked := recoverPanics()
+			_ = panicked
+		case 1: // 写一半断连
+			hj, _ := w.(http.Hijacker)
+			if hj != nil {
+				conn, _, _ := hj.Hijack()
+				if conn != nil {
+					_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{partial"))
+					conn.Close()
+				}
+			}
+		case 2: // 限流 + Retry-After
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(429)
+			_, _ = w.Write([]byte(`{"err":"slow down"}`))
+		}
+	}))
+	defer srv.Close()
+
+	ctx := context.Background()
+	host, err := botwasm.New(ctx, dir, botwasm.Options{MaxInstances: 1, CallTimeout: 10 * time.Second, HTTPTimeout: 10 * time.Second})
+	require.NoError(t, err)
+	defer host.Close(ctx)
+
+	db := testkit.NewSQLite(t)
+	require.NoError(t, database.Migrate(db, migrations.All()))
+	cipher, err := channelsecretx.NewCipher("test-key", nil)
+	require.NoError(t, err)
+
+	channelRepo := channelmysql.NewRepository(db)
+	deliveryRepo := deliverymysql.NewRepository(db)
+	notifier := deliverywasm.NewNotifier(host)
+	channelApp := channelapp.New(channelRepo, cipher, channelwasm.NewCatalog(host), id.NewULID(), clock.System{})
+	templateApp := templateapp.New(templatemysql.NewRepository(db), id.NewULID(), clock.System{})
+	deliveryApp := deliveryapp.New(deliveryRepo, deliveryRepo, channelApp, templateApp, notifier,
+		id.NewULID(), clock.System{}, domain.RetryPolicy{MaxAttempts: 3, Base: 10 * time.Millisecond, Max: 50 * time.Millisecond})
+
+	ch, err := channelApp.CreateChannel(ctx, channelapp.CreateChannelCommand{
+		OwnerID: "u1", Name: "fault-webhook", Type: "webhook",
+		Config: map[string]any{"url": srv.URL, "allow_loopback": true},
+	})
+	require.NoError(t, err)
+	w := worker.New(deliveryApp, deliveryRepo, config.OutboxConfig{Interval: time.Hour}, clock.System{})
+
+	// 场景 1：半截 200 响应 → webhook bot 不解析 body 语义（status 200 即成功）
+	// —— 语义：HTTP 层成功 = 投递成功（集成方 200 响应体异常不重试）
+	mu.Lock()
+	mode = 0
+	mu.Unlock()
+	job1, err := deliveryApp.QuickEnqueue(ctx, "u1", ch.ID, "truncated-200")
+	require.NoError(t, err)
+	got := tickUntilTerminal(ctx, w, deliveryRepo, "u1", job1.ID)
+	require.Equal(t, domain.JobSucceeded, got.Status, "200 with broken body is success (status-code contract)")
+
+	// 场景 2：中途断连 → 网络错误 → 可重试 → 最终失败记录 retry 轨迹
+	mu.Lock()
+	mode = 1
+	mu.Unlock()
+	job2, err := deliveryApp.QuickEnqueue(ctx, "u1", ch.ID, "mid-reset")
+	require.NoError(t, err)
+	got2 := tickUntilTerminal(ctx, w, deliveryRepo, "u1", job2.ID)
+	require.Equal(t, domain.JobFailed, got2.Status, "mid-body reset retries to exhaustion then fails")
+	require.Equal(t, 3, got2.AttemptCount, "all attempts consumed")
+	attempts, _ := deliveryRepo.ListByJobID(ctx, got2.ID)
+	require.Len(t, attempts, 3, "each attempt leaves a trace row")
+
+	// 场景 3：429 + Retry-After → 限流重试语义（classification 独立于普通 5xx）
+	mu.Lock()
+	mode = 2
+	mu.Unlock()
+	job3, err := deliveryApp.QuickEnqueue(ctx, "u1", ch.ID, "rate-limited")
+	require.NoError(t, err)
+	got3 := tickUntilTerminal(ctx, w, deliveryRepo, "u1", job3.ID)
+	require.Equal(t, domain.JobFailed, got3.Status)
+	require.Equal(t, "rate_limited", got3.LastErrorCode, "429 classified distinctly for backoff")
+}
+
+func recoverPanics() (r any) {
+	defer func() { r = recover() }()
+	return
+}
+
+// tickUntilTerminal 反复驱动 outbox tick，直至 job 进入终态（重试调度到
+// next_attempt_at 的轮次需要后续 tick 认领）。
+func tickUntilTerminal(ctx context.Context, w *worker.Worker, deliveryRepo *deliverymysql.Repository, owner, jobID string) *domain.Job {
+	for i := 0; i < 100; i++ {
+		_ = w.Tick(ctx)
+		got, err := deliveryRepo.GetByPublicID(ctx, owner, jobID)
+		if err == nil && (got.Status == domain.JobSucceeded || got.Status == domain.JobFailed) {
+			return got
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	got, _ := deliveryRepo.GetByPublicID(ctx, owner, jobID)
+	return got
 }

@@ -22,15 +22,38 @@ type fakeJobs struct {
 	retried   bool
 	failed    bool
 	succeeded bool
+	byIdem    map[struct {
+		ch  uint64
+		key string
+	}]*domain.Job
 }
 
-func (f *fakeJobs) Create(_ context.Context, j *domain.Job) error        { f.job = j; return nil }
+func (f *fakeJobs) Create(_ context.Context, j *domain.Job) error {
+	if j.IdempotencyKey != "" {
+		k := struct {
+			ch  uint64
+			key string
+		}{j.ChannelID, j.IdempotencyKey}
+		if _, exists := f.byIdem[k]; exists {
+			return kerrors.New(kerrors.CodeIdempotencyConflict, "duplicate idempotency key")
+		}
+		f.byIdem[k] = j
+	}
+	f.job = j
+	return nil
+}
 func (f *fakeJobs) GetByID(context.Context, uint64) (*domain.Job, error) { return f.job, nil }
 func (f *fakeJobs) GetByPublicID(context.Context, string, string) (*domain.Job, error) {
 	return f.job, nil
 }
-func (f *fakeJobs) GetByIdempotency(context.Context, uint64, string) (*domain.Job, error) {
-	return f.job, nil
+func (f *fakeJobs) GetByIdempotency(_ context.Context, channelID uint64, key string) (*domain.Job, error) {
+	if j, ok := f.byIdem[struct {
+		ch  uint64
+		key string
+	}{channelID, key}]; ok {
+		return j, nil
+	}
+	return nil, nil // miss = no replay
 }
 func (f *fakeJobs) ListByOwner(context.Context, string, string, int, int) ([]*domain.Job, int64, error) {
 	return []*domain.Job{f.job}, 1, nil
@@ -183,6 +206,25 @@ func TestGetDetail(t *testing.T) {
 	detail, err := a.Get(context.Background(), "u1", "01J")
 	require.NoError(t, err)
 	require.Len(t, detail.Attempts, 1)
+}
+
+// 幂等键：同键第二次入队回放已有 job（重试安全的集成方语义）
+func TestIdempotencyReplaysExistingJob(t *testing.T) {
+	jobs := &fakeJobs{byIdem: map[struct {
+		ch  uint64
+		key string
+	}]*domain.Job{}}
+	a := newApp(jobs, &fakeAttempts{}, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{}, notifier.NewNoop())
+	j1, err := a.Enqueue(context.Background(), EnqueueCommand{
+		OwnerID: "u1", ChannelID: "01JC", TemplateID: "01T", Variables: map[string]any{"v": "first"}, IdempotencyKey: "idem-1",
+	})
+	require.NoError(t, err)
+	j2, err := a.Enqueue(context.Background(), EnqueueCommand{
+		OwnerID: "u1", ChannelID: "01JC", TemplateID: "01T", Variables: map[string]any{"v": "second"}, IdempotencyKey: "idem-1",
+	})
+	require.NoError(t, err)
+	require.Equal(t, j1.ID, j2.ID, "same key replays the same job, content ignored on replay")
+	require.Len(t, jobs.byIdem, 1, "only one job created")
 }
 
 func TestQuickEnqueueRejectsDisabledChannel(t *testing.T) {

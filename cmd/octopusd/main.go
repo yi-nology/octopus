@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -12,7 +14,9 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/oekit/concurrency/async"
 	hmetrics "github.com/oekit/hertz/metrics"
+	oekitmetrics "github.com/oekit/metrics"
 	mwmetrics "github.com/oekit/middleware"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/yi-nology/octopus/internal/kernel/clock"
 	"github.com/yi-nology/octopus/internal/kernel/id"
@@ -205,6 +209,27 @@ func main() {
 	async.Supervise(ctx, reminderW.Run, async.WithTask("agent-reminder-worker"))
 	digestW := inboxworker.NewDigestWorker(inboxApp, time.Hour)
 	async.Supervise(ctx, digestW.Run, async.WithTask("digest-worker"))
+
+	// 独立 metrics 端口（telemetry.metrics_addr，默认 :9090）：运维抓取面与业务
+	// 端口分离；registry 与主端口 /metrics 同源（oekit metrics.Registry）。
+	if cfg.Telemetry.MetricsAddr != "" {
+		mux := http.NewServeMux()
+		mux.Handle("/metrics", promhttp.HandlerFor(oekitmetrics.Registry, promhttp.HandlerOpts{}))
+		msrv := &http.Server{Addr: cfg.Telemetry.MetricsAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+		async.Supervise(ctx, func(ctx context.Context) error {
+			err := msrv.ListenAndServe()
+			if errors.Is(err, http.ErrServerClosed) {
+				return nil
+			}
+			return err
+		}, async.WithTask("metrics-server"))
+		go func() {
+			<-ctx.Done()
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = msrv.Shutdown(shutdownCtx)
+		}()
+	}
 
 	// 双向 bot：receive-capable 通道各一独占长轮询实例（IM 指令确认 + 收件箱）
 	receiveSink := receiveapp.NewSink(

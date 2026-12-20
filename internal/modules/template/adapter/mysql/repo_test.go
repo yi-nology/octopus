@@ -2,6 +2,9 @@ package mysql
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -73,4 +76,34 @@ func TestRepoList(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total)
 	require.Len(t, rows, 1)
+}
+
+// 并发同名创建：唯一索引兜底，输者收 409 语义而非 500
+func TestConcurrentDuplicateNameAll409(t *testing.T) {
+	repo := newRepo(t)
+	ctx := context.Background()
+	const racers = 8
+	errs := make(chan error, racers)
+	var start sync.WaitGroup
+	start.Add(1)
+	for i := 0; i < racers; i++ {
+		go func(i int) {
+			start.Wait()
+			tpl := newTemplate(fmt.Sprintf("01RACE%02d", i), "u1", "race-tpl", "x")
+			errs <- repo.Create(ctx, tpl)
+		}(i)
+	}
+	start.Done()
+	ok, conflict := 0, 0
+	for i := 0; i < racers; i++ {
+		if err := <-errs; err == nil {
+			ok++
+		} else if errors.Is(err, domain.ErrNameConflict) {
+			conflict++
+		} else {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	require.Equal(t, 1, ok, "exactly one winner")
+	require.Equal(t, racers-1, conflict, "losers get name-conflict (409), never a raw 500")
 }
