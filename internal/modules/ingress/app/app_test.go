@@ -415,3 +415,17 @@ func TestSubscribersSkippedWithoutResolver(t *testing.T) {
 	require.False(t, res.Accepted)
 	require.Contains(t, res.Reason, "no routing action delivered")
 }
+
+func TestNewIngestTokenStrength(t *testing.T) {
+	// 免鉴权 URL 凭证：crypto/rand 48 hex（192-bit），非 ULID（时间可预测 + 仅 80-bit 随机）
+	t1, err := newIngestToken()
+	require.NoError(t, err)
+	t2, err := newIngestToken()
+	require.NoError(t, err)
+	require.Len(t, t1, 48)
+	require.Len(t, t2, 48)
+	require.NotEqual(t, t1, t2)
+	require.Regexp(t, `^[0-9a-f]{48}$`, t1)
+	// 不应再是 ULID 形态（ULID 26 字符大写 base32）
+	require.NotEqual(t, 26, len(t1))
+}

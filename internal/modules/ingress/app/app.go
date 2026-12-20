@@ -2,9 +2,9 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"time"
-
-	"github.com/oklog/ulid/v2"
 
 	"github.com/yi-nology/octopus/internal/kernel/clock"
 	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
@@ -88,7 +88,10 @@ func (a *App) CreateIngest(ctx context.Context, cmd CreateIngestCommand) (*Inges
 	if err := a.validateRefs(ctx, cmd.OwnerID, cmd.Config); err != nil {
 		return nil, "", kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
 	}
-	token := ulid.Make().String()
+	token, err := newIngestToken()
+	if err != nil {
+		return nil, "", kerrors.Wrap(kerrors.CodeInternal, "generate ingest token", err)
+	}
 	now := a.clock.Now()
 	ing, err := domain.NewIngest(a.ids.New(), cmd.OwnerID, cmd.Name, cmd.Source, token, cmd.Config, now)
 	if err != nil {
@@ -153,6 +156,17 @@ func (a *App) ArchiveIngest(ctx context.Context, ownerID, publicID string) error
 	return a.ingests.Archive(ctx, ownerID, publicID)
 }
 
+// newIngestToken 生成接入凭证：crypto/rand 24 字节 hex（192-bit 熵）。
+// 不能用 ULID——它是时间可预测的（48-bit 时间戳 + 80-bit 随机），
+// 作为免鉴权 URL 凭证弱于同仓其他凭证（apikey/callback 均为 crypto/rand）。
+func newIngestToken() (string, error) {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
 // IngestByToken ack 轮询等免身份端点按 token 定位接入端点。
 func (a *App) IngestByToken(ctx context.Context, token string) (*domain.Ingest, error) {
 	return a.ingests.GetByToken(ctx, token)
@@ -164,7 +178,10 @@ func (a *App) RotateToken(ctx context.Context, ownerID, publicID string) (string
 	if err != nil {
 		return "", err
 	}
-	newToken := ulid.Make().String()
+	newToken, err := newIngestToken()
+	if err != nil {
+		return "", kerrors.Wrap(kerrors.CodeInternal, "generate ingest token", err)
+	}
 	if err := ing.RotateToken(newToken, a.clock.Now()); err != nil {
 		return "", err
 	}
