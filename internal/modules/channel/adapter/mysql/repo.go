@@ -13,6 +13,15 @@ import (
 	"github.com/yi-nology/octopus/internal/modules/channel/port"
 )
 
+// nonNilBlob 把 nil 字节切片归一为空切片：ciphertext 列是 NOT NULL，
+// 驱动对 nil []byte 绑 NULL 会触发约束失败，空凭据应落为空 blob。
+func nonNilBlob(b []byte) []byte {
+	if b == nil {
+		return []byte{}
+	}
+	return b
+}
+
 type Repository struct {
 	db *gorm.DB
 }
@@ -39,7 +48,7 @@ func (r *Repository) Create(ctx context.Context, ch *domain.Channel, cred *domai
 		ch.ID = m.ID
 		cred.ChannelID = m.ID
 		return tx.Create(&CredentialModel{
-			ChannelID: m.ID, Ciphertext: cred.Ciphertext, KeyVersion: cred.KeyVersion, UpdatedAt: ch.UpdatedAt,
+			ChannelID: m.ID, Ciphertext: nonNilBlob(cred.Ciphertext), KeyVersion: cred.KeyVersion, UpdatedAt: ch.UpdatedAt,
 		}).Error
 	})
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
@@ -68,7 +77,7 @@ func (r *Repository) Update(ctx context.Context, ch *domain.Channel, cred *domai
 			return domain.ErrNotFound
 		}
 		return tx.Save(&CredentialModel{
-			ChannelID: ch.ID, Ciphertext: cred.Ciphertext, KeyVersion: cred.KeyVersion, UpdatedAt: ch.UpdatedAt,
+			ChannelID: ch.ID, Ciphertext: nonNilBlob(cred.Ciphertext), KeyVersion: cred.KeyVersion, UpdatedAt: ch.UpdatedAt,
 		}).Error
 	})
 }
