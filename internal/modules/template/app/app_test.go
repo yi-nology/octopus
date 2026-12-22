@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,4 +76,38 @@ func TestCreateAndUpdate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "t2", dto.Name)
 	require.Equal(t, 2, dto.Version)
+}
+
+func TestPreviewRejectsAmplification(t *testing.T) {
+	a := New(nil, id.NewULID(), clock.System{})
+	ctx := context.Background()
+
+	// 输出上限：小输入放大到 > 1MiB 输出 → 报错（不返回巨型响应）
+	big := make([]any, 200)
+	for i := range big {
+		big[i] = strings.Repeat("x", 6000) // 200×6000=1.2MB > 1MiB cap
+	}
+	_, err := a.Preview(ctx, PreviewCommand{Content: `{{range .a}}{{.}}{{end}}`, Values: map[string]any{"a": big}})
+	require.Error(t, err, "output over 1MiB must abort")
+	require.Contains(t, err.Error(), "exceeds")
+
+	// range 嵌套深度 > 3 → 400 语义
+	deep := `{{range .a}}{{range .a}}{{range .a}}{{range .a}}x{{end}}{{end}}{{end}}{{end}}`
+	_, err = a.Preview(ctx, PreviewCommand{Content: deep, Values: map[string]any{"a": []any{1}}})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "range nesting")
+
+	// 数组超 200 → 拒绝
+	huge := make([]any, 201)
+	_, err = a.Preview(ctx, PreviewCommand{Content: "{{.a}}", Values: map[string]any{"a": huge}})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "array exceeds")
+
+	// 正常预览不受影响（2 层 range）
+	out, err := a.Preview(ctx, PreviewCommand{
+		Content: `{{range .a}}{{range .b}}{{.}}-{{end}}{{end}}`,
+		Values:  map[string]any{"a": []any{map[string]any{"b": []any{"ok1", "ok2"}}}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "ok1-ok2-", out)
 }

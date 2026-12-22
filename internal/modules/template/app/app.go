@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"text/template"
+	"text/template/parse"
 	"time"
 
 	"github.com/yi-nology/octopus/internal/kernel/clock"
@@ -166,6 +167,10 @@ func (a *App) Preview(ctx context.Context, cmd PreviewCommand) (string, error) {
 	if strings.TrimSpace(cmd.Content) == "" {
 		return "", kerrors.New(kerrors.CodeInvalidArgument, "content is required")
 	}
+	depth, nodes := 0, 0
+	if err := checkPreviewValues(cmd.Values, &depth, &nodes); err != nil {
+		return "", kerrors.New(kerrors.CodeInvalidArgument, err.Error())
+	}
 	return a.RenderText(ctx, cmd.Content, cmd.Values)
 }
 
@@ -233,16 +238,133 @@ func (a *App) RenderText(_ context.Context, content string, vars map[string]any)
 	return renderContent(content, vars)
 }
 
+// 渲染资源守卫：输出上限 + range 嵌套深度上限 + Preview values 规模上限。
+// text/template 无时间/迭代预算，嵌套 range 对放大载荷可烧 CPU 或输出爆内存
+// （Preview values 是任意 JSON）；三层合围后放大空间 ≤ 200^3 次迭代。
+const (
+	maxRenderBytes   = 1 << 20 // 输出 1MiB
+	maxRangeDepth    = 3       // range 嵌套深度
+	maxPreviewValues = 200     // 数组/对象容器键数上限
+	maxPreviewDepth  = 5       // values 嵌套深度
+	maxPreviewNodes  = 5000    // values 节点总数
+	maxContentBytes  = 64 << 10
+)
+
+// limitWriter 输出超过上限即返回错误（模板执行在下次写时中止）。
+type limitWriter struct {
+	buf bytes.Buffer
+	n   int
+}
+
+func (w *limitWriter) Write(p []byte) (int, error) {
+	if w.n+len(p) > maxRenderBytes {
+		return 0, fmt.Errorf("template output exceeds %d bytes", maxRenderBytes)
+	}
+	w.n += len(p)
+	return w.buf.Write(p)
+}
+
+// maxRangeNesting 解析树的最大 range 嵌套深度（无 range 返回 0）。
+func maxRangeNesting(node *parse.ListNode) int {
+	if node == nil {
+		return 0
+	}
+	best := 0
+	var walk func(n parse.Node, depth int)
+	walk = func(n parse.Node, depth int) {
+		if n == nil {
+			return
+		}
+		// 注意 typed nil：*parse.ListNode(nil) 作为接口非 nil，必须按具体类型判空
+		switch t := n.(type) {
+		case *parse.RangeNode:
+			if t == nil {
+				return
+			}
+			depth++
+			if depth > best {
+				best = depth
+			}
+			walk(t.List, depth)
+			walk(t.ElseList, depth)
+		case *parse.IfNode:
+			if t == nil {
+				return
+			}
+			walk(t.List, depth)
+			walk(t.ElseList, depth)
+		case *parse.WithNode:
+			if t == nil {
+				return
+			}
+			walk(t.List, depth)
+			walk(t.ElseList, depth)
+		case *parse.ListNode:
+			if t == nil {
+				return
+			}
+			for _, child := range t.Nodes {
+				walk(child, depth)
+			}
+		}
+	}
+	walk(node, 0)
+	return best
+}
+
+// checkPreviewValues 限制 Preview values 的规模（深度/容器大小/节点总数）。
+func checkPreviewValues(v any, depth, nodes *int) error {
+	*nodes++
+	if *depth > maxPreviewDepth {
+		return fmt.Errorf("values nesting exceeds %d", maxPreviewDepth)
+	}
+	if *nodes > maxPreviewNodes {
+		return fmt.Errorf("values too large (max %d nodes)", maxPreviewNodes)
+	}
+	switch t := v.(type) {
+	case map[string]any:
+		if len(t) > maxPreviewValues {
+			return fmt.Errorf("object exceeds %d keys", maxPreviewValues)
+		}
+		*depth++
+		for _, child := range t {
+			if err := checkPreviewValues(child, depth, nodes); err != nil {
+				return err
+			}
+		}
+		*depth--
+	case []any:
+		if len(t) > maxPreviewValues {
+			return fmt.Errorf("array exceeds %d items", maxPreviewValues)
+		}
+		*depth++
+		for _, child := range t {
+			if err := checkPreviewValues(child, depth, nodes); err != nil {
+				return err
+			}
+		}
+		*depth--
+	}
+	return nil
+}
+
 func renderContent(content string, vars map[string]any) (string, error) {
+	if len(content) > maxContentBytes {
+		return "", kerrors.New(kerrors.CodeInvalidArgument, "template content exceeds 64KiB")
+	}
 	tt, err := template.New("template").Option("missingkey=error").Parse(content)
 	if err != nil {
 		return "", kerrors.Wrap(kerrors.CodeTemplateRenderFailed, err.Error(), err)
 	}
-	var buf bytes.Buffer
-	if err := tt.Execute(&buf, vars); err != nil {
+	if d := maxRangeNesting(tt.Tree.Root); d > maxRangeDepth {
+		return "", kerrors.New(kerrors.CodeInvalidArgument,
+			fmt.Sprintf("template range nesting %d exceeds limit %d", d, maxRangeDepth))
+	}
+	lw := &limitWriter{}
+	if err := tt.Execute(lw, vars); err != nil {
 		return "", kerrors.Wrap(kerrors.CodeTemplateRenderFailed, err.Error(), err)
 	}
-	return buf.String(), nil
+	return lw.buf.String(), nil
 }
 
 func toTemplateDTO(tpl *domain.Template) *TemplateDTO {
