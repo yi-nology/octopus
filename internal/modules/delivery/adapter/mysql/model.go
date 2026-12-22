@@ -19,7 +19,7 @@ type SendJobModel struct {
 	MaxAttempts      int            `gorm:"not null;default:5"`
 	NextAttemptAt    time.Time      `gorm:"not null;index:idx_job_status_next,priority:2"`
 	LastErrorCode    string         `gorm:"type:varchar(64);not null;default:''"`
-	LastErrorMessage string         `gorm:"type:text;not null;default:''"`
+	LastErrorMessage string         `gorm:"type:text;not null"` // MySQL 8: TEXT 列禁止 DEFAULT
 	StartedAt        *time.Time
 	FinishedAt       *time.Time
 	CreatedAt        time.Time `gorm:"not null;index:idx_job_owner_created,priority:2;index:idx_job_channel_created,priority:2"`
@@ -37,7 +37,7 @@ type SendAttemptModel struct {
 	DurationMS      int       `gorm:"not null;default:0"`
 	ResponseExcerpt string    `gorm:"type:varchar(2048);not null;default:''"`
 	ErrorCode       string    `gorm:"type:varchar(64);not null;default:''"`
-	ErrorMessage    string    `gorm:"type:text;not null;default:''"`
+	ErrorMessage    string    `gorm:"type:text;not null"`
 	StartedAt       time.Time `gorm:"not null;index:idx_attempt_job_started,priority:2"`
 	FinishedAt      *time.Time
 }
