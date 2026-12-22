@@ -256,3 +256,10 @@ func TestCallbackTruncateUTF8Safe(t *testing.T) {
 	require.True(t, strings.HasSuffix(out, "…"))
 	require.LessOrEqual(t, len(out), 2048+len("…"))
 }
+
+func TestSanitizeURLStripsCredentials(t *testing.T) {
+	require.Equal(t, "https://hooks.example.com/path",
+		sanitizeURL("https://user:secret@hooks.example.com/path?token=abc"))
+	require.Equal(t, "https://hooks.example.com/hook", sanitizeURL("https://hooks.example.com/hook"))
+	require.Equal(t, "(invalid url)", sanitizeURL("http://%zz"))
+}

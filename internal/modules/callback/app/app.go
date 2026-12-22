@@ -15,6 +15,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	neturl "net/url"
 	"time"
 	"unicode/utf8"
 
@@ -266,8 +267,20 @@ func (a *App) OnSendTerminal(ctx context.Context, job *deliverydomain.Job) {
 func (a *App) dispatch(ctx context.Context, wh domain.Webhook, secret, event string, body []byte) {
 	status, err := a.post(ctx, wh, secret, event, body, 3)
 	if err != nil {
-		log.Warn("callback dispatch failed", "url", wh.URL, "event", event, "status", status, "error", err)
+		// URL 可能内嵌 userinfo/query token：日志脱敏（只留 scheme+host+path）
+		log.Warn("callback dispatch failed", "url", sanitizeURL(wh.URL), "event", event, "status", status, "error", err)
 	}
+}
+
+// sanitizeURL 去掉 userinfo 与 query（日志脱敏用；解析失败回退占位符）。
+func sanitizeURL(raw string) string {
+	u, err := neturl.Parse(raw)
+	if err != nil {
+		return "(invalid url)"
+	}
+	u.User = nil
+	u.RawQuery = ""
+	return u.String()
 }
 
 // post 执行 POST（attempts 次），返回最后一次 HTTP 状态。
