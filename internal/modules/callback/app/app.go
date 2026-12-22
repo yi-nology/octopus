@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/oekit/concurrency/async"
 
@@ -332,9 +333,13 @@ func hmacSHA256Hex(key, msg []byte) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// truncate 按字节上限截断且不破坏 UTF-8（回退到 rune 边界），附省略号。
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
 	return s[:n] + "…"
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yi-nology/octopus/internal/kernel/pagination"
 
@@ -306,9 +307,15 @@ func merge(public, secret map[string]any) map[string]any {
 	return out
 }
 
+// truncate 按字节上限截断且不破坏 UTF-8（回退到 rune 边界）：
+// CJK/emoji 内容在字节中点截断会产生无效 UTF-8——MySQL utf8mb4 入库直接报错，
+// JSON 序列化则变成替换符。
 func truncate(s string, n int) string {
 	if n <= 0 || len(s) <= n {
 		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
 	return s[:n]
 }

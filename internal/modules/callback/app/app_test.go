@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
@@ -246,4 +247,12 @@ func TestTestEventDispatch(t *testing.T) {
 	require.Equal(t, 200, status)
 	require.Equal(t, 1, rcv.count())
 	require.Equal(t, "send.test", rcv.hit(0).event)
+}
+
+func TestCallbackTruncateUTF8Safe(t *testing.T) {
+	s := strings.Repeat("通知🐙", 300) // 4-byte emoji + CJK
+	out := truncate(s, 2048)
+	require.True(t, utf8.ValidString(out), "truncate must not split a rune")
+	require.True(t, strings.HasSuffix(out, "…"))
+	require.LessOrEqual(t, len(out), 2048+len("…"))
 }

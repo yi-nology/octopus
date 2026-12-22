@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
@@ -339,4 +341,21 @@ func TestProcessTerminalHookSuccessAndFailure(t *testing.T) {
 	require.NoError(t, a2.ProcessJob(context.Background(), 1))
 	require.Len(t, term2.events, 1)
 	require.Equal(t, domain.JobFailed, term2.events[0].Status)
+}
+
+func TestTruncateIsUTF8Safe(t *testing.T) {
+	// CJK 3 字节/字符、emoji 4 字节：字节中点截断不得产出无效 UTF-8
+	for _, s := range []string{
+		strings.Repeat("告警", 300),     // 3-byte runes, 1800 bytes
+		strings.Repeat("🐙", 300),      // 4-byte runes, 1200 bytes
+		strings.Repeat("a告警b🐙c", 200), // mixed
+	} {
+		out := truncate(s, 512)
+		require.True(t, utf8.ValidString(out), "truncate must not split a rune")
+		require.LessOrEqual(t, len(out), 512)
+		require.NotEmpty(t, out)
+	}
+	// 小于上限原样返回；短串不变
+	require.Equal(t, "告警", truncate("告警", 512))
+	require.Equal(t, "ab", truncate("abc", 2))
 }
