@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -27,4 +28,22 @@ encryption: {key: "test-key"}
 	_, err = Load(path)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "nosuchkey")
+}
+
+func TestTimezoneDefaultAndLocation(t *testing.T) {
+	var c Config
+	c.applyDefaults()
+	require.Equal(t, "UTC", c.Timezone)
+	loc, err := c.Location()
+	require.NoError(t, err)
+	require.Equal(t, time.UTC, loc)
+
+	c.Timezone = "Asia/Shanghai"
+	loc, err = c.Location()
+	require.NoError(t, err)
+	require.Equal(t, "Asia/Shanghai", loc.String())
+
+	c.Timezone = "Mars/Olympus"
+	_, err = c.Location()
+	require.Error(t, err, "invalid IANA name must fail fast")
 }

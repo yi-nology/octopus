@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"time"
 
 	oekitconfig "github.com/oekit/core/config"
@@ -14,6 +15,9 @@ type Config struct {
 	Bots       BotsConfig       `yaml:"bots"`
 	Outbox     OutboxConfig     `yaml:"outbox"`
 	Telemetry  TelemetryConfig  `yaml:"telemetry"`
+	// Timezone 墙钟时间口径（如 Asia/Shanghai；默认 UTC）：订阅免打扰窗口的
+	// HH:MM 与前端展示均按该时区解释（quiet_start_min/end_min 是墙钟分钟偏移）。
+	Timezone string `yaml:"timezone"`
 }
 
 type ServerConfig struct {
@@ -112,4 +116,16 @@ func (c *Config) applyDefaults() {
 	if c.Telemetry.MetricsAddr == "" {
 		c.Telemetry.MetricsAddr = ":9090"
 	}
+	if c.Timezone == "" {
+		c.Timezone = "UTC"
+	}
+}
+
+// Location 解析 Timezone 为 *time.Location（无效时返回错误，启动期 fail-fast）。
+func (c *Config) Location() (*time.Location, error) {
+	loc, err := time.LoadLocation(c.Timezone)
+	if err != nil {
+		return nil, fmt.Errorf("invalid timezone %q: %w", c.Timezone, err)
+	}
+	return loc, nil
 }

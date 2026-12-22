@@ -129,3 +129,30 @@ func TestResolveMatrix(t *testing.T) {
 	got = a.Resolve(context.Background(), []string{"nobody"}, "agent", "info", now)
 	require.Empty(t, got)
 }
+
+// 时区口径：quiet 窗口是墙钟分钟（前端 HH:MM），按配置时区而非 UTC 解释。
+// 北京 22:00 = UTC 14:00；UTC 口径下同一瞬间 14:00 不在 [22:00,08:00) 内。
+func TestResolveQuietWindowUsesConfiguredTimezone(t *testing.T) {
+	shanghai, err := time.LoadLocation("Asia/Shanghai")
+	require.NoError(t, err)
+
+	repo := newFakeRepo()
+	require.NoError(t, repo.Upsert(context.Background(), &domain.Preference{
+		UID: "alice", Channels: []string{"C1"}, Enabled: true,
+		QuietStartMin: 22 * 60, QuietEndMin: 8 * 60, // 22:00-08:00 北京墙钟
+	}))
+
+	utcEvening := time.Date(2026, 12, 9, 14, 30, 0, 0, time.UTC) // 北京 22:30
+	utcMorning := time.Date(2026, 12, 9, 2, 0, 0, 0, time.UTC)   // 北京 10:00
+
+	// UTC 口径：14:30 不在 22-08 窗口 → 放行（旧行为/默认）
+	utcApp := newApp(repo)
+	require.Equal(t, []string{"C1"}, utcApp.Resolve(context.Background(), []string{"alice"}, "agent", "info", utcEvening))
+	// 北京口径：14:30 UTC = 北京 22:30 → 静默
+	shApp := newApp(repo).WithLocation(shanghai)
+	require.Empty(t, shApp.Resolve(context.Background(), []string{"alice"}, "agent", "info", utcEvening))
+	// 北京 10:00 → 放行
+	require.Equal(t, []string{"C1"}, shApp.Resolve(context.Background(), []string{"alice"}, "agent", "info", utcMorning))
+	// urgent 直通不受时区影响
+	require.Equal(t, []string{"C1"}, shApp.Resolve(context.Background(), []string{"alice"}, "agent", PriorityUrgent, utcEvening))
+}

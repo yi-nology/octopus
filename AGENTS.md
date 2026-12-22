@@ -98,6 +98,9 @@ imports `modules`; bot plugins never import `internal/...`.
 - Subscriber resolution merges rule-action `subscribers` into the channel set
   (dedup); unknown/disabled subscribers silently skipped; urgent bypasses the
   quiet window (overnight windows supported, start==end = disabled).
+- 免打扰窗口是**墙钟口径**（前端按 HH:MM 填分钟偏移）：按 YAML `timezone`
+  （IANA 名，默认 UTC，启动期 `Config.Location()` fail-fast 校验）解释，
+  否则非 UTC 部署窗口整体偏移（如北京用户 22:00 设成 UTC 22:00=北京 06:00）。
 - Digest: hourly worker aggregates undigested items since `last_digest_at`
   (max 50 shown + "另有 N 条"), renders via bound template or the built-in
   default, sends through the outbox, and marks items only on success.

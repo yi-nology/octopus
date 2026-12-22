@@ -41,10 +41,19 @@ type PreferenceDTO struct {
 type App struct {
 	repo  port.PreferenceRepository
 	clock clock.Clock
+	loc   *time.Location // 墙钟口径（config timezone）；nil = UTC
 }
 
 func New(repo port.PreferenceRepository, clk clock.Clock) *App {
-	return &App{repo: repo, clock: clk}
+	return &App{repo: repo, clock: clk, loc: time.UTC}
+}
+
+// WithLocation 设定免打扰墙钟口径时区（启动装配，来自 config timezone）。
+func (a *App) WithLocation(loc *time.Location) *App {
+	if loc != nil {
+		a.loc = loc
+	}
+	return a
 }
 
 func (a *App) Upsert(ctx context.Context, cmd UpsertCommand) (*PreferenceDTO, error) {
@@ -142,7 +151,9 @@ func (a *App) Resolve(ctx context.Context, subscriberUIDs []string, source, prio
 		if !p.SourceAllowed(source) {
 			continue
 		}
-		if priority != PriorityUrgent && p.InQuietWindow(now) {
+		// 免打扰窗口的分钟偏移是墙钟口径（前端按 HH:MM 填写）：把 UTC 基准的
+		// now 转换到配置时区再比较，否则非 UTC 部署窗口整体偏移。
+		if priority != PriorityUrgent && p.InQuietWindow(now.In(a.loc)) {
 			continue
 		}
 		for _, ch := range p.Channels {

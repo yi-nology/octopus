@@ -37,3 +37,37 @@ func TestEmptyKeyRejected(t *testing.T) {
 	_, err := NewCipher("", nil)
 	require.Error(t, err)
 }
+
+// 主钥轮换全链路：旧 key 封的存量在换主钥（old_keys 保留旧 key）后，
+// 读回仍可解（KeyRing 新→旧试钥）；且再次保存会用新主钥重封（密文变化）。
+func TestKeyRotationReencryptsOnSave(t *testing.T) {
+	oldC, err := NewCipher("rotate-old", nil)
+	require.NoError(t, err)
+	ctOld, vOld, err := oldC.Encrypt([]byte(`{"token":"s3"}`))
+	require.NoError(t, err)
+
+	cur, err := NewCipher("rotate-new", []string{"rotate-old"})
+	require.NoError(t, err)
+
+	// 换钥后存量可读
+	pt, err := cur.Decrypt(ctOld, vOld)
+	require.NoError(t, err)
+	require.Equal(t, `{"token":"s3"}`, string(pt))
+
+	// 保存即重封：明文重新 Encrypt 走新主钥，密文与版本都变
+	ctNew, vNew, err := cur.Encrypt(pt)
+	require.NoError(t, err)
+	require.NotEqual(t, ctOld, ctNew, "ciphertext re-sealed with new primary key")
+	require.NotEqual(t, vOld, vNew, "version is the sealing-key fingerprint; reseal with new primary changes it")
+
+	// 重封后旧 cipher 已无法解（旧密钥已不在环外——单密钥 cipher 解新密文失败）
+	_, err = oldC.Decrypt(ctNew, vNew)
+	require.Error(t, err, "old-key-only cipher must not decrypt new-primary ciphertext")
+
+	// 全量重封完成后收走 old_keys：新 cipher 仅新钥，存量（已重封）不受影响
+	final, err := NewCipher("rotate-new", nil)
+	require.NoError(t, err)
+	pt2, err := final.Decrypt(ctNew, vNew)
+	require.NoError(t, err)
+	require.Equal(t, `{"token":"s3"}`, string(pt2))
+}

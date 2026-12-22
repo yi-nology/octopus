@@ -87,6 +87,12 @@ func main() {
 		slog.Error("load config", "error", err)
 		os.Exit(1)
 	}
+	// 墙钟时区启动期解析（fail-fast）：无效 IANA 名直接退出而不是运行时偏移
+	loc, err := cfg.Location()
+	if err != nil {
+		slog.Error("invalid config", "error", err)
+		os.Exit(1)
+	}
 	if cfg.Database.Driver == "sqlite" {
 		_ = os.MkdirAll("data", 0o755)
 	}
@@ -143,7 +149,8 @@ func main() {
 
 	inboxApp := inboxapp.New(inboxmysql.NewItemRepository(db), inboxmysql.NewDigestConfigRepository(db),
 		templateApp, inboxdelivery.NewDeliverer(deliveryApp), id.NewULID(), clock.System{})
-	subscriberApp := subscriberapp.New(subscribermysql.NewPreferenceRepository(db), clock.System{})
+	subscriberApp := subscriberapp.New(subscribermysql.NewPreferenceRepository(db), clock.System{}).
+		WithLocation(loc)
 	ingressApp.WithSessionHook(agentApp).
 		WithInboxRecorder(inboxApp).
 		WithSubscriberResolver(subscriberApp)
