@@ -13,13 +13,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	neturl "net/url"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/oekit/concurrency/async"
+	"github.com/oekit/logx"
 
 	"github.com/yi-nology/octopus/internal/kernel/clock"
 	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
@@ -32,7 +33,7 @@ import (
 	botwasm "github.com/yi-nology/octopus/pkg/botplugin/wasm"
 )
 
-var log = slog.Default().With("component", "callback")
+var log = logx.Delegating("callback")
 
 // TerminalHook 与 delivery port.TerminalHook 同形（app 直接实现，避免反向依赖）。
 type TerminalHook interface {
@@ -47,6 +48,7 @@ type App struct {
 	channels channelport.Reader
 	ids      id.Generator
 	clock    clock.Clock
+	wg       sync.WaitGroup // 在途回调分发（优雅停机排队）
 }
 
 func New(repo port.WebhookRepository, cipher channelport.Cipher, channels channelport.Reader,
@@ -90,7 +92,11 @@ func (a *App) Create(ctx context.Context, cmd CreateCommand) (*WebhookDTO, strin
 	}
 	secret := cmd.Secret
 	if secret == "" {
-		secret = domain.NewSecret()
+		generated, gerr := domain.NewSecret()
+		if gerr != nil {
+			return nil, "", kerrors.Wrap(kerrors.CodeInternal, "generate webhook secret", gerr)
+		}
+		secret = generated
 	}
 	ct, version, err := a.cipher.Encrypt([]byte(secret))
 	if err != nil {
@@ -111,14 +117,15 @@ func (a *App) Create(ctx context.Context, cmd CreateCommand) (*WebhookDTO, strin
 	return &dto, secret, nil
 }
 
+// UpdateCommand PATCH 语义：指针字段 nil = 保持原值（显式 false/空串才覆盖）。
 type UpdateCommand struct {
 	OwnerID       string
 	PublicID      string
-	URL           string
-	OnSuccess     bool
-	OnFailure     bool
-	AllowLoopback bool
-	Enabled       bool
+	URL           *string
+	OnSuccess     *bool
+	OnFailure     *bool
+	AllowLoopback *bool
+	Enabled       *bool
 	Secret        string // 非空 = 轮换
 }
 
@@ -127,14 +134,28 @@ func (a *App) Update(ctx context.Context, cmd UpdateCommand) (*WebhookDTO, error
 	if err != nil {
 		return nil, err
 	}
-	if err := domain.ValidateConfig(cmd.URL, cmd.OnSuccess, cmd.OnFailure); err != nil {
+	url, onSuccess, onFailure := w.URL, w.OnSuccess, w.OnFailure
+	if cmd.URL != nil {
+		url = *cmd.URL
+	}
+	if cmd.OnSuccess != nil {
+		onSuccess = *cmd.OnSuccess
+	}
+	if cmd.OnFailure != nil {
+		onFailure = *cmd.OnFailure
+	}
+	if err := domain.ValidateConfig(url, onSuccess, onFailure); err != nil {
 		return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
 	}
-	w.URL = cmd.URL
-	w.OnSuccess = cmd.OnSuccess
-	w.OnFailure = cmd.OnFailure
-	w.AllowLoopback = cmd.AllowLoopback
-	w.Enabled = cmd.Enabled
+	w.URL = url
+	w.OnSuccess = onSuccess
+	w.OnFailure = onFailure
+	if cmd.AllowLoopback != nil {
+		w.AllowLoopback = *cmd.AllowLoopback
+	}
+	if cmd.Enabled != nil {
+		w.Enabled = *cmd.Enabled
+	}
 	if cmd.Secret != "" {
 		ct, version, err := a.cipher.Encrypt([]byte(cmd.Secret))
 		if err != nil {
@@ -235,7 +256,11 @@ func (a *App) OnSendTerminal(ctx context.Context, job *deliverydomain.Job) {
 		return
 	}
 	hooks, err := a.repo.ListMatching(ctx, job.OwnerID, event)
-	if err != nil || len(hooks) == 0 {
+	if err != nil {
+		log.Warn("callback hook lookup failed", "owner", job.OwnerID, "event", event, "error", err)
+		return
+	}
+	if len(hooks) == 0 {
 		return
 	}
 	payload := EventPayload{
@@ -255,11 +280,29 @@ func (a *App) OnSendTerminal(ctx context.Context, job *deliverydomain.Job) {
 		wh := wh
 		secret, derr := a.decryptSecret(wh)
 		if derr != nil {
+			log.Warn("callback secret decrypt failed", "webhook", wh.PublicID, "error", derr)
 			continue
 		}
+		a.wg.Add(1)
 		async.GoSafeWithContextLabeled(quiet, "callback-dispatch", func(context.Context) {
+			defer a.wg.Done()
 			a.dispatch(quiet, *wh, secret, event, body)
 		})
+	}
+}
+
+// Wait 等待在途回调分发完成（优雅停机；ctx 超时返回 ctx.Err()）。
+func (a *App) Wait(ctx context.Context) error {
+	done := make(chan struct{})
+	async.GoSafe(func() {
+		a.wg.Wait()
+		close(done)
+	})
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

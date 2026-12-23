@@ -126,17 +126,22 @@ func (r *SessionRepository) ReminderDue(ctx context.Context, now time.Time, limi
 		limit = 50
 	}
 	var rows []SessionModel
+	// 同 digest/ticket：SQL Limit 先于 per-row after_min 到期判定会饿死后续到期会话，
+	// 改为取候选后逐条筛，凑满 limit 即停。
 	if err := r.dbc(ctx).
-		Where("reminder_worthy = ? AND acked_at IS NULL AND escalate_after_min > 0 AND last_event_at < ?",
+		Where("reminder_worthy = ? AND acked_at IS NULL AND escalate_after_min > 0 AND escalated_count < escalate_max AND last_event_at < ?",
 			true, now).
-		Order("last_event_at ASC").Limit(limit).Find(&rows).Error; err != nil {
+		Order("last_event_at ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := make([]*domain.Session, 0, len(rows))
+	out := make([]*domain.Session, 0, limit)
 	for _, m := range rows {
 		s := toDomainSession(m)
 		if s.DueForReminder(now) {
 			out = append(out, s)
+			if len(out) >= limit {
+				break
+			}
 		}
 	}
 	return out, nil

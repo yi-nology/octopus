@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -90,11 +91,7 @@ func (h *Handler) download(ctx context.Context, c *app.RequestContext) {
 	}
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Content-Disposition", `attachment; filename="`+sanitizeFilename(asset.Filename)+`"`)
-	ct := asset.ContentType
-	if ct == "" || ct == "text/html" || ct == "image/svg+xml" {
-		ct = "application/octet-stream"
-	}
-	c.SetContentType(ct)
+	c.SetContentType(safeContentType(asset.ContentType))
 	c.SetStatusCode(http.StatusOK)
 	_, _ = c.Write(asset.Data)
 }
@@ -110,4 +107,18 @@ func (h *Handler) delete(ctx context.Context, c *app.RequestContext) {
 
 func sanitizeFilename(name string) string {
 	return strings.NewReplacer(`"`, "", "\r", "", "\n", "").Replace(name)
+}
+
+// safeContentType 统一归一化媒体类型：大小写/参数（如 Text/HTML; charset=utf-8）
+// 不能绕过 html/svg 的强制 octet-stream 规则；解析失败同样降级 octet-stream。
+func safeContentType(raw string) string {
+	mt, _, err := mime.ParseMediaType(raw)
+	if err != nil || mt == "" {
+		return "application/octet-stream"
+	}
+	mt = strings.ToLower(mt)
+	if mt == "text/html" || mt == "image/svg+xml" {
+		return "application/octet-stream"
+	}
+	return mt
 }

@@ -44,11 +44,16 @@ func (h *Host) stateGet(_ context.Context, m api.Module, keyPtr, keyLen, outPtr,
 	return int32(len(s))
 }
 
-// stateKey 按插件名隔离（实例名形如 "weixin_claw/3" 或 "weixin_claw/receive-..."）。
-func stateKey(moduleName, key string) string {
-	bot := moduleName
-	if i := strings.IndexByte(bot, '/'); i >= 0 {
-		bot = bot[:i]
+// pluginKey 实例名形如 "weixin_claw/3" 或 "weixin_claw/receive-..."，归属边界是插件名。
+// state KV 与 WS handle 跨实例共享（receive 实例打开、发送池实例复用），必须按插件隔离。
+func pluginKey(moduleName string) string {
+	if i := strings.IndexByte(moduleName, '/'); i >= 0 {
+		return moduleName[:i]
 	}
-	return bot + "\x00" + key
+	return moduleName
+}
+
+// stateKey 按插件名隔离。
+func stateKey(moduleName, key string) string {
+	return pluginKey(moduleName) + "\x00" + key
 }

@@ -81,12 +81,12 @@ func (h *Handler) create(ctx context.Context, c *app.RequestContext) {
 }
 
 type updateRequest struct {
-	URL           string `json:"url"`
-	OnSuccess     bool   `json:"on_success"`
-	OnFailure     bool   `json:"on_failure"`
-	AllowLoopback bool   `json:"allow_loopback"`
-	Enabled       bool   `json:"enabled"`
-	Secret        string `json:"secret"`
+	URL           *string `json:"url"`
+	OnSuccess     *bool   `json:"on_success"`
+	OnFailure     *bool   `json:"on_failure"`
+	AllowLoopback *bool   `json:"allow_loopback"`
+	Enabled       *bool   `json:"enabled"`
+	Secret        string  `json:"secret"`
 }
 
 func (h *Handler) update(ctx context.Context, c *app.RequestContext) {

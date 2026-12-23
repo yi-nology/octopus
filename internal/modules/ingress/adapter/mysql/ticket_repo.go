@@ -142,16 +142,23 @@ func (r *TicketRepository) EscalateDue(ctx context.Context, before time.Time, no
 		limit = 50
 	}
 	var rows []TicketModel
+	// 不能在 SQL 先 Limit 再在 Go 里按 per-row after_min 筛到期：前面 limit 条
+	// 未到期（after_min 很大）的工单会把后面已到期的工单饿死。取候选后逐条筛，
+	// 凑满 limit 即停。
 	if err := r.dbc(ctx).
-		Where("status = ? AND escalate_after_min > 0 AND last_notified_at < ?", string(domain.StatusFiring), before).
-		Order("last_notified_at ASC").Limit(limit).Find(&rows).Error; err != nil {
+		Where("status = ? AND escalate_after_min > 0 AND escalated_count < escalate_max AND last_notified_at < ?",
+			string(domain.StatusFiring), before).
+		Order("last_notified_at ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := make([]*domain.Ticket, 0, len(rows))
+	out := make([]*domain.Ticket, 0, limit)
 	for _, m := range rows {
 		tk := toTicket(m)
 		if tk.DueForEscalate(now) {
 			out = append(out, tk)
+			if len(out) >= limit {
+				break
+			}
 		}
 	}
 	return out, nil

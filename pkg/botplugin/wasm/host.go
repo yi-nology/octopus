@@ -61,13 +61,61 @@ type Host struct {
 	plugins    map[string]*plugin
 	order      []string
 	caps       sync.Map // module name -> networkCaps
-	responses  sync.Map // int32 -> []byte
+	responses  sync.Map // int32 -> responseEntry（按 module 归属隔离，防跨插件读/关句柄）
 	kv         sync.Map // "bot\x00key" -> string (state_get/state_set)
 	wsMu       sync.Mutex
 	ws         map[int32]*wsConn
 	wsNext     int32
 	nextHandle int32
 	mu         sync.Mutex
+}
+
+// responseEntry 异步响应句柄：带 owner（guest module 名），句柄只能被创建它的
+// 实例读取/关闭——句柄是顺序递增的 int32，不校验归属即可被其他插件枚举读取。
+type responseEntry struct {
+	owner string
+	data  []byte
+}
+
+func (h *Host) storeResponse(owner string, data []byte) int32 {
+	h.mu.Lock()
+	h.nextHandle++
+	handle := h.nextHandle
+	h.mu.Unlock()
+	h.responses.Store(handle, responseEntry{owner: owner, data: data})
+	return handle
+}
+
+func (h *Host) loadResponseFor(owner string, handle int32) ([]byte, bool) {
+	v, ok := h.responses.Load(handle)
+	if !ok {
+		return nil, false
+	}
+	e, ok := v.(responseEntry)
+	if !ok || e.owner != owner {
+		return nil, false
+	}
+	return e.data, true
+}
+
+func (h *Host) deleteResponseFor(owner string, handle int32) {
+	v, ok := h.responses.Load(handle)
+	if !ok {
+		return
+	}
+	if e, ok := v.(responseEntry); ok && e.owner == owner {
+		h.responses.Delete(handle)
+	}
+}
+
+// dropResponsesByOwner 清理某 guest 实例遗留的响应句柄（实例销毁时防泄漏）。
+func (h *Host) dropResponsesByOwner(owner string) {
+	h.responses.Range(func(k, v any) bool {
+		if e, ok := v.(responseEntry); ok && e.owner == owner {
+			h.responses.Delete(k)
+		}
+		return true
+	})
 }
 
 func New(ctx context.Context, dir string, opts Options) (*Host, error) {

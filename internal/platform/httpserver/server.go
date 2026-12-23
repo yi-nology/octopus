@@ -9,6 +9,13 @@ import (
 )
 
 func New(cfg config.ServerConfig) *server.Hertz {
+	// 直接构造配置（测试/嵌入方）可能留零值；零超时会禁用读写超时，这里回退到默认 30s。
+	if cfg.ReadTimeoutSec <= 0 {
+		cfg.ReadTimeoutSec = 30
+	}
+	if cfg.WriteTimeoutSec <= 0 {
+		cfg.WriteTimeoutSec = 30
+	}
 	h := server.Default(
 		server.WithHostPorts(cfg.Addr),
 		// 上传附件（媒体 5MiB → multipart 头部余量）；与 WASM 出站 8MiB 上限对齐

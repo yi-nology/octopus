@@ -79,11 +79,12 @@ func TestWebhookCRUDOverHTTP(t *testing.T) {
 	require.Equal(t, 200, resp.Code, resp.Body.String())
 	require.NotContains(t, resp.Body.String(), created.Data.Secret)
 
-	// 更新
+	// 更新（局部字段：省略 on_failure 必须保留创建时的 true）
 	resp = patch(t, h, "/api/v1/webhooks/"+created.Data.Webhook.ID,
 		`{"url":"https://ci.example.com/hook2","on_success":true,"enabled":true}`)
 	require.Equal(t, 200, resp.Code, resp.Body.String())
 	require.Contains(t, resp.Body.String(), "hook2")
+	require.Contains(t, resp.Body.String(), `"on_failure":true`)
 
 	// 不存在 → 404 包络
 	resp = patch(t, h, "/api/v1/webhooks/01MISSING",

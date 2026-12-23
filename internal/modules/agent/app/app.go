@@ -3,9 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"time"
 
+	"github.com/oekit/logx"
 	"github.com/yi-nology/octopus/internal/kernel/clock"
 	"github.com/yi-nology/octopus/internal/kernel/id"
 	"github.com/yi-nology/octopus/internal/kernel/pagination"
@@ -38,6 +38,18 @@ func (a *App) PrepareAgentNotification(ctx context.Context, ownerID string, rule
 		return content, "", nil
 	}
 	escTargets, escAfter, escMax := escalateSnapshot(rule)
+	apply := func(s *domain.Session) {
+		s.ApplyEvent(ev.Vars["agent"], ev.Vars["event"], ev.Vars["priority"],
+			ev.Vars["title"], ev.Vars["message"], ev.Vars["project"], ev.Vars["branch"], ev.Vars["model"],
+			"", escTargets, escAfter, escMax, now)
+	}
+	finalize := func(s *domain.Session) string {
+		final := s.AppendHint(content)
+		if s.ReminderWorthy {
+			s.LastNotification = final
+		}
+		return final
+	}
 	sess, err := a.repo.FindBySessionID(ctx, ownerID, sessionID)
 	if err != nil {
 		return content, "", err
@@ -47,26 +59,28 @@ func (a *App) PrepareAgentNotification(ctx context.Context, ownerID string, rule
 			PublicID: a.ids.New(), OwnerID: ownerID, SessionID: sessionID,
 			FirstSeenAt: now, LastEventAt: now,
 		}
-		sess.ApplyEvent(ev.Vars["agent"], ev.Vars["event"], ev.Vars["priority"],
-			ev.Vars["title"], ev.Vars["message"], ev.Vars["project"], ev.Vars["branch"], ev.Vars["model"],
-			"", escTargets, escAfter, escMax, now)
+		apply(sess)
+		final := finalize(sess)
+		generated := sess.PublicID
 		if err := a.repo.Create(ctx, sess); err != nil {
 			return content, "", err
 		}
-	} else {
-		sess.ApplyEvent(ev.Vars["agent"], ev.Vars["event"], ev.Vars["priority"],
-			ev.Vars["title"], ev.Vars["message"], ev.Vars["project"], ev.Vars["branch"], ev.Vars["model"],
-			"", escTargets, escAfter, escMax, now)
-		if err := a.repo.Update(ctx, sess); err != nil {
-			return content, "", err
+		// 并发建会话：Create 唯一键冲突时仓储回填已有行（不含本次事件），
+		// 重新应用事件并写回，避免本次事件静默丢失。
+		if sess.PublicID != generated {
+			apply(sess)
+			final = finalize(sess)
+			if err := a.repo.Update(ctx, sess); err != nil {
+				return final, sess.PublicID, err
+			}
 		}
+		return final, sess.PublicID, nil
 	}
-	final := sess.AppendHint(content)
-	if sess.ReminderWorthy {
-		sess.LastNotification = final
-		if err := a.repo.Update(ctx, sess); err != nil {
-			return final, sess.PublicID, err
-		}
+	apply(sess)
+	final := finalize(sess)
+	// 一次写入落全量状态（含 LastNotification），消除建/改两段写间的事件丢失窗口。
+	if err := a.repo.Update(ctx, sess); err != nil {
+		return final, sess.PublicID, err
 	}
 	return final, sess.PublicID, nil
 }
@@ -156,7 +170,7 @@ func (a *App) Ack(ctx context.Context, ownerID, sessionID string) (*AckResult, e
 	if sess == nil {
 		return nil, domain.ErrNotFound
 	}
-	out := &AckResult{SessionID: sess.PublicID}
+	out := &AckResult{SessionID: sessionID}
 	if sess.AckedAt != nil {
 		out.Ack = &AckPayload{
 			Action: sess.LastAckAction, By: sess.AckedBy,
@@ -207,7 +221,7 @@ func (a *App) EscalateTick(ctx context.Context, now time.Time, limit int) (int, 
 		delivered := 0
 		for _, ch := range s.EscalateTargets {
 			if err := a.sender.QuickEnqueue(ctx, s.OwnerID, ch, prefix+s.LastNotification); err != nil {
-				slog.Default().Warn("agent reminder enqueue failed", "session", s.PublicID, "channel", ch, "error", err)
+				logx.Warn("agent reminder enqueue failed", "session", s.PublicID, "channel", ch, "error", err)
 				continue
 			}
 			delivered++
@@ -216,7 +230,7 @@ func (a *App) EscalateTick(ctx context.Context, now time.Time, limit int) (int, 
 			continue
 		}
 		if err := a.repo.MarkReminded(ctx, s.ID, now); err != nil {
-			slog.Default().Warn("agent reminder mark failed", "session", s.PublicID, "error", err)
+			logx.Warn("agent reminder mark failed", "session", s.PublicID, "error", err)
 			continue
 		}
 		sent++

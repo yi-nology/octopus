@@ -97,12 +97,12 @@ func (h *Handler) createDigest(ctx context.Context, c *app.RequestContext) {
 }
 
 func (h *Handler) updateDigest(ctx context.Context, c *app.RequestContext) {
-	var req digestRequest
+	var req updateDigestRequest
 	if err := c.BindJSON(&req); err != nil {
 		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
 		return
 	}
-	dto, err := h.app.UpdateDigest(ctx, ownerFor(c), inboxapp.UpsertDigestCommand{
+	dto, err := h.app.UpdateDigest(ctx, ownerFor(c), inboxapp.UpdateDigestCommand{
 		PublicID: c.Param("id"), Name: req.Name, ChannelID: req.ChannelID,
 		TemplateID: req.TemplateID, WindowHours: req.WindowHours, Enabled: req.Enabled,
 	})
@@ -111,6 +111,14 @@ func (h *Handler) updateDigest(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	httpserver.OK(c, dto)
+}
+
+type updateDigestRequest struct {
+	Name        *string `json:"name"`
+	ChannelID   *string `json:"channel_id"`
+	TemplateID  *string `json:"template_id"`
+	WindowHours *int    `json:"window_hours"`
+	Enabled     *bool   `json:"enabled"`
 }
 
 func (h *Handler) listDigests(ctx context.Context, c *app.RequestContext) {

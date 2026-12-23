@@ -113,6 +113,27 @@ func TestTranslateNtfyJSONResolved(t *testing.T) {
 	require.Equal(t, "recovered", ev.Title, "无 title 时取消息首行")
 }
 
+func TestTranslateNtfyJSONContentTypeCaseInsensitive(t *testing.T) {
+	c := app.NewContext(0)
+	c.Request.Header.Set("Content-Type", "Application/JSON; charset=utf-8")
+	c.Request.SetBody([]byte(`{"title":"T","message":"M","priority":4}`))
+	ev, err := translateNtfy(c)
+	require.NoError(t, err)
+	require.Equal(t, "T", ev.Title)
+	require.Equal(t, "M", ev.Vars["message"])
+	require.Equal(t, "warning", ev.Severity)
+}
+
+func TestDialectRateLimited(t *testing.T) {
+	h := newHarness(t, 1, 1) // 1/min：第二次方言推送必拒
+	token := createIngest(t, h)
+	resp := performJSON(t, h.h, "POST", "/api/v1/ingest-slack/"+token, `{"text":"one"}`)
+	require.Equal(t, 202, resp.Code, resp.Body.String())
+	resp = performJSON(t, h.h, "POST", "/api/v1/ingest-slack/"+token, `{"text":"two"}`)
+	require.Equal(t, 429, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), "rate_limited")
+}
+
 func TestTranslateSlackTextAndBlocks(t *testing.T) {
 	c := app.NewContext(0)
 	c.Request.SetBody([]byte(`{"text":"hello","username":"bot","channel":"#general"}`))

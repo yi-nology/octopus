@@ -2,7 +2,11 @@ package main
 
 import (
 	"flag"
-	"log"
+	"os"
+	"strings"
+
+	oekitconfig "github.com/oekit/core/config"
+	"github.com/oekit/logx"
 
 	"github.com/yi-nology/octopus/internal/platform/config"
 	"github.com/yi-nology/octopus/internal/platform/database"
@@ -10,18 +14,27 @@ import (
 )
 
 func main() {
-	cfgPath := flag.String("config", "etc/config-local.yaml", "config")
+	logx.UseSlog("octopus-migrate")
+	defaultEnv := "local"
+	if v := strings.TrimSpace(os.Getenv("OCTOPUS_ENV")); v != "" {
+		defaultEnv = v
+	}
+	env := flag.String("env", defaultEnv, "config environment: etc/config-{env}.yaml (local, prod)")
 	flag.Parse()
-	cfg, err := config.Load(*cfgPath)
+	oekitconfig.LoadDotEnv()
+	cfg, err := config.Load(*env)
 	if err != nil {
-		log.Fatal(err)
+		logx.Error("load config", logx.ErrKey, err)
+		os.Exit(1)
 	}
 	db, err := database.Open(cfg.Database)
 	if err != nil {
-		log.Fatal(err)
+		logx.Error("open database", logx.ErrKey, err)
+		os.Exit(1)
 	}
 	if err := database.Migrate(db, migrations.All()); err != nil {
-		log.Fatal(err)
+		logx.Error("migrate database", logx.ErrKey, err)
+		os.Exit(1)
 	}
-	log.Println("migrations applied")
+	logx.Info("migrations applied")
 }

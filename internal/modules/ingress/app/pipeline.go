@@ -179,7 +179,7 @@ func (a *App) rulePipeline(ctx context.Context, ing *domain.Ingest, rule *domain
 		if !domain.ActionApplicable(action, vars) {
 			continue
 		}
-		if len(action.Channels) == 0 {
+		if len(action.Channels) == 0 && len(action.Subscribers) == 0 {
 			continue
 		}
 		content, err := a.renderFor(ctx, ing.OwnerID, templateOverride, pickTemplateID(action.TemplateID, ing.Config.DefaultTemplateID), ev.DefaultTemplate, vars)

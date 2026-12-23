@@ -78,6 +78,17 @@ func TestCreateAndUpdate(t *testing.T) {
 	require.Equal(t, 2, dto.Version)
 }
 
+// 他人已归档的公开模板不得绕过市场列表（enabled-only）直接按 id 导入。
+func TestImportFromMarketRejectsArchivedOtherOwner(t *testing.T) {
+	repo := &fakeRepo{tpl: &domain.Template{
+		ID: 1, PublicID: "01JA", OwnerID: "u2", Name: "old", Content: "hi",
+		Status: domain.StatusArchived, Visibility: domain.VisibilityPublic,
+	}}
+	a := New(repo, id.NewULID(), clock.System{})
+	_, err := a.ImportFromMarket(context.Background(), "u1", "01JA")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+}
+
 func TestPreviewRejectsAmplification(t *testing.T) {
 	a := New(nil, id.NewULID(), clock.System{})
 	ctx := context.Background()

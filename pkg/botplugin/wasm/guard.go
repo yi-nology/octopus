@@ -47,21 +47,30 @@ func checkHost(ctx context.Context, host string, allowLoopback bool, caps networ
 		return err
 	}
 	for _, ip := range ips {
-		if ip.IP.IsLoopback() {
-			if !allowLoopback || !caps.loopback {
-				return fmt.Errorf("loopback target denied")
-			}
-			continue
+		if err := checkHostIP(ip.IP, allowLoopback, caps); err != nil {
+			return err
 		}
-		if caps.private && ip.IP.IsPrivate() {
-			continue
+	}
+	return nil
+}
+
+// checkHostIP 单 IP 规则（非 URL 出站）：loopback 需能力 + allowLoopback；
+// private 仅在 private 能力下放行（SMTP 内网中继）。
+func checkHostIP(ip net.IP, allowLoopback bool, caps networkCaps) error {
+	if ip.IsLoopback() {
+		if !allowLoopback || !caps.loopback {
+			return fmt.Errorf("loopback target denied")
 		}
-		if !caps.public {
-			return fmt.Errorf("public network capability not granted")
-		}
-		if ip.IP.IsPrivate() || ip.IP.IsLinkLocalUnicast() || ip.IP.IsUnspecified() || ip.IP.IsMulticast() {
-			return fmt.Errorf("protected address denied")
-		}
+		return nil
+	}
+	if caps.private && ip.IsPrivate() {
+		return nil
+	}
+	if !caps.public {
+		return fmt.Errorf("public network capability not granted")
+	}
+	if ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return fmt.Errorf("protected address denied")
 	}
 	return nil
 }

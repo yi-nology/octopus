@@ -59,3 +59,31 @@ func TestHealthPathSkipsIdentity(t *testing.T) {
 	Middleware(config.AuthConfig{})(nil, c)
 	require.NotEqual(t, 401, c.Response.StatusCode())
 }
+
+// 未规范化路径可能命中免鉴权前缀（ingest/ingest-/ext）后落到管理路由，必须 400 拒绝。
+func TestUnnormalizedPathRejected(t *testing.T) {
+	for _, p := range []string{
+		"/api/v1/ingest/../channels",
+		"/api/v1/ingest-ntfy/tok/../channels",
+		"/api/v1/ext/../apikeys",
+		"//api/v1/channels",
+		"/api/v1/ingest/%2e%2e/channels",
+		"/api/v1/ingest/%2f%2fchannels",
+	} {
+		c := app.NewContext(0)
+		c.Request.SetRequestURI(p)
+		Middleware(config.AuthConfig{})(nil, c)
+		require.Equal(t, 400, c.Response.StatusCode(), p)
+	}
+}
+
+func TestRolesTrimmedAndEmptyFiltered(t *testing.T) {
+	c := app.NewContext(0)
+	c.Request.SetRequestURI("/api/v1/channels")
+	c.Request.Header.Set("X-Auth-User-Id", "u1")
+	c.Request.Header.Set("X-Auth-Role-Ids", " , 2 ,, 1 ")
+	Middleware(config.AuthConfig{AdminRoleIDs: []string{"1"}})(nil, c)
+	id := From(c)
+	require.Equal(t, []string{"2", "1"}, id.Roles)
+	require.True(t, id.IsAdmin)
+}

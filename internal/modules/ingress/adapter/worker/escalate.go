@@ -2,9 +2,9 @@ package worker
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
+	"github.com/oekit/logx"
 	ingressapp "github.com/yi-nology/octopus/internal/modules/ingress/app"
 )
 
@@ -32,11 +32,11 @@ func (w *EscalateWorker) Run(ctx context.Context) error {
 		case <-t.C:
 			n, err := w.app.EscalateTick(ctx, time.Now().UTC(), w.limit)
 			if err != nil {
-				slog.Default().Error("escalate tick failed", "error", err)
+				logx.Error("escalate tick failed", "error", err)
 				continue
 			}
 			if n > 0 {
-				slog.Default().Info("escalated tickets", "count", n)
+				logx.Info("escalated tickets", "count", n)
 			}
 		}
 	}

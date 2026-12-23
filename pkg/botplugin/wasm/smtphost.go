@@ -36,20 +36,19 @@ type wireSMTPResponse struct {
 	Error  *string `json:"error"`
 }
 
-func (h *Host) smtpResponseLen(handle int32) uint32 {
-	v, ok := h.responses.Load(handle)
+func (h *Host) smtpResponseLen(_ context.Context, m api.Module, handle int32) uint32 {
+	buf, ok := h.loadResponseFor(m.Name(), handle)
 	if !ok {
 		return 0
 	}
-	return uint32(len(v.([]byte)))
+	return uint32(len(buf))
 }
 
 func (h *Host) smtpResponseRead(_ context.Context, m api.Module, handle int32, ptr, capacity uint32) uint32 {
-	v, ok := h.responses.Load(handle)
+	buf, ok := h.loadResponseFor(m.Name(), handle)
 	if !ok {
 		return 0
 	}
-	buf := v.([]byte)
 	if uint32(len(buf)) > capacity {
 		return 0
 	}
@@ -59,7 +58,9 @@ func (h *Host) smtpResponseRead(_ context.Context, m api.Module, handle int32, p
 	return uint32(len(buf))
 }
 
-func (h *Host) smtpResponseClose(handle int32) { h.responses.Delete(handle) }
+func (h *Host) smtpResponseClose(_ context.Context, m api.Module, handle int32) {
+	h.deleteResponseFor(m.Name(), handle)
+}
 
 func (h *Host) smtpRequest(ctx context.Context, m api.Module, reqPtr, reqLen uint32) int32 {
 	raw, ok := m.Memory().Read(reqPtr, reqLen)
@@ -79,12 +80,7 @@ func (h *Host) smtpRequest(ctx context.Context, m api.Module, reqPtr, reqLen uin
 		return errSSRF
 	}
 	out := h.smtpSendSync(ctx, req, caps)
-	h.mu.Lock()
-	h.nextHandle++
-	handle := h.nextHandle
-	h.mu.Unlock()
-	h.responses.Store(handle, out)
-	return handle
+	return h.storeResponse(m.Name(), out)
 }
 
 // smtpSendSync 执行 SMTP 会话并产出响应 JSON（host 侧 net/smtp）。
@@ -97,14 +93,13 @@ func (h *Host) smtpSendSync(ctx context.Context, req wireSMTPRequest, caps netwo
 	host, _, _ := net.SplitHostPort(addr)
 	msg := buildMIMEMessage(req.From, req.To, req.Subject, req.Body, req.HTML)
 
+	smtpDial := smtpDialContext(caps)
 	dial := func() (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, "tcp", addr)
+		return smtpDial(ctx, "tcp", addr)
 	}
 	if req.UseTLS || port == 465 {
 		dial = func() (net.Conn, error) {
-			var d net.Dialer
-			raw, err := d.DialContext(ctx, "tcp", addr)
+			raw, err := smtpDial(ctx, "tcp", addr)
 			if err != nil {
 				return nil, err
 			}
@@ -169,6 +164,50 @@ func (h *Host) smtpSendSync(ctx context.Context, req wireSMTPRequest, caps netwo
 	return marshalSMTPResponse(200, "")
 }
 
+// smtpDialContext 连接层守卫：逐 IP 复检（checkHostIP）并直连已校验 IP，
+// 与 checkHost 首次解析校验形成闭环，防 DNS rebinding。
+func smtpDialContext(caps networkCaps) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		var lastErr error
+		for _, ip := range ips {
+			if err := checkHostIP(ip.IP, false, caps); err != nil {
+				lastErr = err
+				continue
+			}
+			d := net.Dialer{Timeout: 10 * time.Second}
+			conn, err := d.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
+			if err == nil {
+				return conn, nil
+			}
+			lastErr = err
+		}
+		if lastErr == nil {
+			lastErr = fmt.Errorf("no usable address for %s", host)
+		}
+		return nil, lastErr
+	}
+}
+
+// sanitizeHeaderValue 去除 CR/LF/NUL，防邮件头注入（From/To/Subject 来源用户配置与模板）。
+func sanitizeHeaderValue(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case '\r', '\n', 0:
+			return -1
+		default:
+			return r
+		}
+	}, s)
+}
+
 func marshalSMTPResponse(status int, errMsg string) []byte {
 	var errPtr *string
 	if errMsg != "" {
@@ -184,10 +223,14 @@ func buildMIMEMessage(from string, to []string, subject, body string, html bool)
 	if html {
 		contentType = "text/html; charset=UTF-8"
 	}
+	safeTo := make([]string, 0, len(to))
+	for _, addr := range to {
+		safeTo = append(safeTo, sanitizeHeaderValue(addr))
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "From: %s\r\n", from)
-	fmt.Fprintf(&b, "To: %s\r\n", strings.Join(to, ","))
-	fmt.Fprintf(&b, "Subject: %s\r\n", subject)
+	fmt.Fprintf(&b, "From: %s\r\n", sanitizeHeaderValue(from))
+	fmt.Fprintf(&b, "To: %s\r\n", strings.Join(safeTo, ","))
+	fmt.Fprintf(&b, "Subject: %s\r\n", sanitizeHeaderValue(subject))
 	fmt.Fprintf(&b, "MIME-Version: 1.0\r\n")
 	fmt.Fprintf(&b, "Content-Type: %s\r\n", contentType)
 	b.WriteString("\r\n")

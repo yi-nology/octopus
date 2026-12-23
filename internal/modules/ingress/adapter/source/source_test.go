@@ -61,6 +61,23 @@ func TestPrometheusResolvedAndFpFallback(t *testing.T) {
 	require.NotEqual(t, "gk", ev.Fingerprint)
 }
 
+// Grafana 旧式载荷没有 groupKey/alerts/fingerprint：必须生成非空且区分内容的兜底指纹。
+func TestPrometheusGrafanaFallbackFingerprint(t *testing.T) {
+	a, err := Prometheus{}.Parse([]byte(`{"title":"CPU high","message":"cpu 95%","state":"alerting"}`))
+	require.NoError(t, err)
+	require.NotEmpty(t, a.Fingerprint)
+	require.Equal(t, "grafana", a.Vars["source"])
+
+	b, err := Prometheus{}.Parse([]byte(`{"title":"CPU high","message":"memory 95%","state":"alerting"}`))
+	require.NoError(t, err)
+	require.NotEmpty(t, b.Fingerprint)
+	require.NotEqual(t, a.Fingerprint, b.Fingerprint, "different payloads must not share empty fingerprint")
+
+	a2, err := Prometheus{}.Parse([]byte(`{"title":"CPU high","message":"cpu 95%","state":"alerting"}`))
+	require.NoError(t, err)
+	require.Equal(t, a.Fingerprint, a2.Fingerprint)
+}
+
 func TestZeusParse(t *testing.T) {
 	raw := []byte(`{"source":"zeus-task","event":"task_failed",
 		"task":{"name":"nightly-sync","id":42,"cron":"0 2 * * *","url":"http://z/t/42"},

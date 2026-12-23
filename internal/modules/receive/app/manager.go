@@ -3,10 +3,10 @@ package app
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/oekit/logx"
 	"github.com/yi-nology/octopus/internal/modules/receive/port"
 	"github.com/yi-nology/octopus/pkg/botplugin"
 	"github.com/yi-nology/octopus/pkg/botplugin/wasm"
@@ -26,7 +26,7 @@ type Manager struct {
 	src     port.ChannelSource
 	handler port.Handler
 	opts    ManagerOptions
-	log     *slog.Logger
+	log     logx.Logger
 
 	mu      sync.Mutex
 	running map[string]*loop
@@ -45,7 +45,7 @@ func NewManager(host port.Host, src port.ChannelSource, handler port.Handler, op
 	}
 	return &Manager{
 		host: host, src: src, handler: handler, opts: opts,
-		log:     slog.Default().With("component", "receive-manager"),
+		log:     logx.Delegating("receive-manager"),
 		running: map[string]*loop{}, disabled: map[string]string{},
 	}
 }

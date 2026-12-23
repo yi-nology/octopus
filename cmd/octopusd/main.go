@@ -5,15 +5,21 @@ import (
 	"errors"
 	"flag"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	hlog "github.com/cloudwego/hertz/pkg/common/hlog"
 	"github.com/oekit/concurrency/async"
+	oekitconfig "github.com/oekit/core/config"
+	oekithertz "github.com/oekit/hertz"
 	hmetrics "github.com/oekit/hertz/metrics"
+	"github.com/oekit/logx"
 	oekitmetrics "github.com/oekit/metrics"
 	mwmetrics "github.com/oekit/middleware"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -79,34 +85,54 @@ import (
 )
 
 func main() {
-	cfgPath := flag.String("config", "etc/config-local.yaml", "config file")
-	flag.Parse()
+	// oekit logx：结构化 JSON 日志（service=octopus）；stdlib slog 默认同步桥接到
+	// logx，模块内 slog.Default（如 WASM host）同享 level/service/结构化字段。
+	logx.UseSlog("octopus")
+	slog.SetDefault(slog.New(logx.SlogHandler(logx.Delegating(""))))
+	async.SetPanicHandler(func(ctx context.Context, r any, stack []byte) {
+		logx.CtxError(ctx, "goroutine panic recovered", "panic", r, "stack", string(stack))
+	})
 
-	cfg, err := config.Load(*cfgPath)
+	defaultEnv := "local"
+	if v := strings.TrimSpace(os.Getenv("OCTOPUS_ENV")); v != "" {
+		defaultEnv = v
+	}
+	env := flag.String("env", defaultEnv, "config environment: etc/config-{env}.yaml (local, prod)")
+	flag.Parse()
+	// 本地可选 .env 覆盖（oekit/core/config：真实环境变量优先，.env 不覆盖已设置项）。
+	oekitconfig.LoadDotEnv()
+
+	cfg, err := config.Load(*env)
 	if err != nil {
-		slog.Error("load config", "error", err)
+		logx.Error("load config", logx.ErrKey, err)
 		os.Exit(1)
 	}
+	// 日志级别：YAML log.level / LOG_LEVEL 环境变量（env tag + ApplyEnvOverlay）。
+	logx.SetDefault(logx.NewSlogLogger("octopus", logx.WithLevel(logx.ParseLogLevelOr(cfg.Log.Level, logx.LevelInfo))))
+	// Hertz 框架日志桥接到 logx（结构化字段 / trace_id / 级别统一）；静默客户端不规范读头噪声。
+	hlog.SetLogger(oekithertz.NewLogger(logx.Default()))
+	hlog.SetSilentMode(true)
 	// 墙钟时区启动期解析（fail-fast）：无效 IANA 名直接退出而不是运行时偏移
 	loc, err := cfg.Location()
 	if err != nil {
-		slog.Error("invalid config", "error", err)
+		logx.Error("invalid config", logx.ErrKey, err)
 		os.Exit(1)
-	}
-	if cfg.Database.Driver == "sqlite" {
-		_ = os.MkdirAll("data", 0o755)
 	}
 	db, err := database.Open(cfg.Database)
 	if err != nil {
-		slog.Error("open database", "error", err)
+		logx.Error("open database", logx.ErrKey, err)
 		os.Exit(1)
 	}
-	sqlDB, _ := db.DB()
+	sqlDB, err := db.DB()
+	if err != nil {
+		logx.Error("get sql db", logx.ErrKey, err)
+		os.Exit(1)
+	}
 	defer sqlDB.Close()
 
 	cipher, err := channelsecretx.NewCipher(cfg.Encryption.Key, cfg.Encryption.OldKeys)
 	if err != nil {
-		slog.Error("init cipher", "error", err)
+		logx.Error("init cipher", logx.ErrKey, err)
 		os.Exit(1)
 	}
 
@@ -120,7 +146,7 @@ func main() {
 		CallTimeout:  cfg.Bots.CallTimeout,
 	})
 	if err != nil {
-		slog.Error("load bot plugins", "error", err)
+		logx.Error("load bot plugins", logx.ErrKey, err)
 		os.Exit(1)
 	}
 	defer botHost.Close(context.Background())
@@ -170,10 +196,11 @@ func main() {
 	deliveryApp.WithMediaResolver(mediaSvc)
 
 	h := httpserver.New(cfg.Server)
-	h.Use(auth.Middleware(cfg.Auth))
+	// 指标中间件先于鉴权：401/403 与免身份入站请求同样计入 HTTP 指标。
 	h.Use(mwmetrics.NewPrometheusMetrics(mwmetrics.PrometheusConfig{
 		Namespace: "octopus", ServiceName: "octopus",
 	}).Middleware())
+	h.Use(auth.Middleware(cfg.Auth))
 	hmetrics.InitAndRegister("octopus", h)
 
 	channelhttp.New(channelApp, catalog).Register(h)
@@ -200,7 +227,8 @@ func main() {
 			return
 		}
 		if err := sqlDB.PingContext(ctx); err != nil {
-			c.JSON(503, map[string]any{"data": nil, "error": map[string]string{"code": "not_ready", "message": err.Error()}})
+			logx.Warn("readiness check failed", logx.ErrKey, err)
+			c.JSON(503, map[string]any{"data": nil, "error": map[string]string{"code": "not_ready", "message": "database unavailable"}})
 			return
 		}
 		httpserver.OK(c, map[string]string{"status": "ready"})
@@ -209,35 +237,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	w := worker.New(deliveryApp, deliveryRepo, cfg.Outbox, clock.System{})
-	async.Supervise(ctx, w.Run, async.WithTask("outbox-worker"))
 	escalateW := ingressworker.NewEscalateWorker(ingressApp, 30*time.Second)
-	async.Supervise(ctx, escalateW.Run, async.WithTask("escalate-worker"))
 	reminderW := agentworker.NewReminderWorker(agentApp, 30*time.Second)
-	async.Supervise(ctx, reminderW.Run, async.WithTask("agent-reminder-worker"))
 	digestW := inboxworker.NewDigestWorker(inboxApp, time.Hour)
-	async.Supervise(ctx, digestW.Run, async.WithTask("digest-worker"))
-
-	// 独立 metrics 端口（telemetry.metrics_addr，默认 :9090）：运维抓取面与业务
-	// 端口分离；registry 与主端口 /metrics 同源（oekit metrics.Registry）。
-	if cfg.Telemetry.MetricsAddr != "" {
-		mux := http.NewServeMux()
-		mux.Handle("/metrics", promhttp.HandlerFor(oekitmetrics.Registry, promhttp.HandlerOpts{}))
-		msrv := &http.Server{Addr: cfg.Telemetry.MetricsAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-		async.Supervise(ctx, func(ctx context.Context) error {
-			err := msrv.ListenAndServe()
-			if errors.Is(err, http.ErrServerClosed) {
-				return nil
-			}
-			return err
-		}, async.WithTask("metrics-server"))
-		go func() {
-			<-ctx.Done()
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_ = msrv.Shutdown(shutdownCtx)
-		}()
-	}
-
 	// 双向 bot：receive-capable 通道各一独占长轮询实例（IM 指令确认 + 收件箱）
 	receiveSink := receiveapp.NewSink(
 		receiveagent.New(agentApp),
@@ -247,7 +249,65 @@ func main() {
 	)
 	receiveMgr := receiveapp.NewManager(botHost, receivechannel.New(channelApp), receiveSink,
 		receiveapp.ManagerOptions{})
-	async.Supervise(ctx, receiveMgr.Run, async.WithTask("receive-manager"))
+
+	workers := []struct {
+		name string
+		sup  *async.Supervision
+	}{
+		{"outbox-worker", async.Supervise(ctx, w.Run, async.WithTask("outbox-worker"))},
+		{"escalate-worker", async.Supervise(ctx, escalateW.Run, async.WithTask("escalate-worker"))},
+		{"agent-reminder-worker", async.Supervise(ctx, reminderW.Run, async.WithTask("agent-reminder-worker"))},
+		{"digest-worker", async.Supervise(ctx, digestW.Run, async.WithTask("digest-worker"))},
+		{"receive-manager", async.Supervise(ctx, receiveMgr.Run, async.WithTask("receive-manager"))},
+	}
+
+	// 独立 metrics 端口（telemetry.metrics_addr，默认 :9090）：运维抓取面与业务
+	// 端口分离；registry 与主端口 /metrics 同源（oekit metrics.Registry）。
+	// 同步 Listen 让端口占用在启动期 fail-fast（旧实现异步 Supervise 会无限重启掩盖错误）。
+	var metricsSrv *http.Server
+	if cfg.Telemetry.MetricsAddr != "" {
+		ln, lerr := net.Listen("tcp", cfg.Telemetry.MetricsAddr)
+		if lerr != nil {
+			logx.Error("listen metrics", "addr", cfg.Telemetry.MetricsAddr, logx.ErrKey, lerr)
+			os.Exit(1)
+		}
+		mux := http.NewServeMux()
+		mux.Handle("/metrics", promhttp.HandlerFor(oekitmetrics.Registry, promhttp.HandlerOpts{}))
+		metricsSrv = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+		async.GoSafe(func() {
+			if err := metricsSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logx.Error("metrics server stopped", logx.ErrKey, err)
+			}
+		})
+	}
 
 	h.Spin()
+
+	// HTTP 已排空：停 worker 并等待在途轮次收尾（最多 20s），再由 defer 逆序释放
+	// botHost / DB——旧实现不等 worker 直接退出，可能把在途投递/收消息打断在半途。
+	stop()
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 20*time.Second)
+	for _, wk := range workers {
+		select {
+		case <-wk.sup.Done():
+			if err := wk.sup.Wait(); err != nil && !errors.Is(err, context.Canceled) {
+				logx.Error("worker stopped with error", "task", wk.name, logx.ErrKey, err)
+			}
+		case <-drainCtx.Done():
+			logx.Warn("worker drain timeout", "task", wk.name)
+		}
+	}
+	cancelDrain()
+	if metricsSrv != nil {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if err := metricsSrv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logx.Warn("metrics shutdown failed", logx.ErrKey, err)
+		}
+		cancel()
+	}
+	cbCtx, cancelCB := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := callbackApp.Wait(cbCtx); err != nil {
+		logx.Warn("callback drain timeout", logx.ErrKey, err)
+	}
+	cancelCB()
 }

@@ -3,10 +3,10 @@ package app
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/oekit/logx"
 	"github.com/yi-nology/octopus/internal/kernel/clock"
 	"github.com/yi-nology/octopus/internal/modules/receive/domain"
 	"github.com/yi-nology/octopus/internal/modules/receive/port"
@@ -34,13 +34,13 @@ type Sink struct {
 	sender    QuickSender
 	inbox     InboxRecorder
 	clock     clock.Clock
-	log       *slog.Logger
+	log       logx.Logger
 }
 
 func NewSink(confirmer SessionConfirmer, sender QuickSender, inbox InboxRecorder, clk clock.Clock) *Sink {
 	return &Sink{
 		confirmer: confirmer, sender: sender, inbox: inbox, clock: clk,
-		log: slog.Default().With("component", "receive-sink"),
+		log: logx.Delegating("receive-sink"),
 	}
 }
 

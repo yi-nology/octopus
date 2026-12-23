@@ -23,6 +23,12 @@ make lint           # vet + staticcheck + govulncheck
 `octopus-migrate` is the only migration entrypoint; `octopusd` never
 auto-migrates.
 
+Config lives in `etc/config-{env}.yaml` (local / prod), loaded by
+`oekit/core/config` `LoadBootstrap` in strict mode (`-env` / `OCTOPUS_ENV` selects env;
+env vars override YAML through struct `env` tags + `ApplyEnvOverlay`, optional `.env`
+via `LoadDotEnv`). Defaults are struct `default` tags. Logging uses `oekit/logx`
+(`log.level` in YAML / `LOG_LEVEL` env; stdlib slog is bridged via `logx.SlogHandler`).
+
 ## Layout
 
 ```

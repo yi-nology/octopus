@@ -3,7 +3,9 @@ package http
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"mime/multipart"
+	"net/textproto"
 	"testing"
 
 	"github.com/cloudwego/hertz/pkg/app/server"
@@ -34,10 +36,15 @@ func newMediaHandler(t *testing.T) *server.Hertz {
 
 func multipartBody(t *testing.T, field, filename, contentType string, data []byte) ([]byte, string) {
 	t.Helper()
-	_ = contentType // part 由 CreateFormFile 自带 Content-Type；上传侧用 multipart 包头
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
-	part, err := w.CreateFormFile(field, filename)
+	hdr := make(textproto.MIMEHeader)
+	hdr.Set("Content-Disposition", fmt.Sprintf(`form-data; name=%q; filename=%q`, field, filename))
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	hdr.Set("Content-Type", contentType)
+	part, err := w.CreatePart(hdr)
 	require.NoError(t, err)
 	_, err = part.Write(data)
 	require.NoError(t, err)
@@ -100,6 +107,28 @@ func TestMediaHTMLForcedOctetStream(t *testing.T) {
 	require.Equal(t, "application/octet-stream", string(resp.Header().Peek("Content-Type")),
 		"html/svg 强制 octet-stream，防存储型 XSS")
 	require.Contains(t, resp.Body.String(), "<script>")
+}
+
+// 媒体类型大小写/参数不能绕过 html/svg 强制 octet-stream 规则。
+func TestMediaHTMLLikeContentTypesNormalized(t *testing.T) {
+	h := newMediaHandler(t)
+	for _, ct := range []string{"text/html; charset=utf-8", "TEXT/HTML", "image/svg+xml; charset=utf-8"} {
+		body, boundary := multipartBody(t, "file", "x.html", ct, []byte("<script>alert(1)</script>"))
+		resp := ut.PerformRequest(h.Engine, "POST", "/api/v1/media",
+			&ut.Body{Body: bytes.NewReader(body), Len: len(body)},
+			ut.Header{Key: "Content-Type", Value: boundary})
+		require.Equal(t, 201, resp.Code, resp.Body.String())
+		var created struct {
+			Data struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+
+		resp = ut.PerformRequest(h.Engine, "GET", "/api/v1/media/"+created.Data.ID, nil)
+		require.Equal(t, 200, resp.Code)
+		require.Equal(t, "application/octet-stream", string(resp.Header().Peek("Content-Type")), ct)
+	}
 }
 
 func TestMediaNotFoundEnvelope(t *testing.T) {

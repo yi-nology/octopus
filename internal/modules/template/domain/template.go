@@ -2,6 +2,7 @@ package domain
 
 import (
 	"time"
+	"unicode/utf8"
 
 	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
 )
@@ -44,9 +45,27 @@ type Template struct {
 	UpdatedAt   time.Time
 }
 
-func NewTemplate(publicID, ownerID, name, description, content string, variables []string, now time.Time) (*Template, error) {
+const (
+	maxNameRunes        = 128
+	maxDescriptionRunes = 512
+	maxContentBytes     = 64 << 10
+)
+
+func validateTemplateFields(name, description, content string) error {
 	if name == "" || content == "" {
-		return nil, ErrConfigInvalid
+		return ErrConfigInvalid
+	}
+	if utf8.RuneCountInString(name) > maxNameRunes ||
+		utf8.RuneCountInString(description) > maxDescriptionRunes ||
+		len(content) > maxContentBytes {
+		return ErrConfigInvalid
+	}
+	return nil
+}
+
+func NewTemplate(publicID, ownerID, name, description, content string, variables []string, now time.Time) (*Template, error) {
+	if err := validateTemplateFields(name, description, content); err != nil {
+		return nil, err
 	}
 	return &Template{
 		PublicID: publicID, OwnerID: ownerID, Name: name, Description: description,
@@ -73,8 +92,8 @@ func (t *Template) Update(name, description, content string, variables []string,
 	if t.Status == StatusArchived {
 		return ErrConfigInvalid
 	}
-	if name == "" || content == "" {
-		return ErrConfigInvalid
+	if err := validateTemplateFields(name, description, content); err != nil {
+		return err
 	}
 	t.Name = name
 	t.Description = description

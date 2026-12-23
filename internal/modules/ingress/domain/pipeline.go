@@ -99,7 +99,9 @@ func IsSilenced(rule *Rule, vars map[string]string, now time.Time) bool {
 			}
 		}
 		if !hit && s.Expr != "" {
-			if ok, err := EvalBool(s.Expr, vars); err != nil || ok {
+			// 表达式错误按「不命中」处理（fail-open 投递）：静默条件写坏/编译失败
+			// 不能把告警永久静音。
+			if ok, err := EvalBool(s.Expr, vars); err == nil && ok {
 				hit = true
 			}
 		}

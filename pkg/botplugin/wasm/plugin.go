@@ -89,6 +89,7 @@ func (h *Host) release(ctx context.Context, p *plugin, inst *instance, bad bool)
 		return
 	}
 	h.closeWSByOwner(inst.name)
+	h.dropResponsesByOwner(inst.name)
 	_ = inst.mod.Close(ctx)
 	idx := int(p.nextID.Add(1)) + h.opts.MaxInstances
 	repl, err := h.newInstance(ctx, p, idx)

@@ -43,7 +43,8 @@ cstep "1. 启动接收终端 + 服务端（SQLite，demo-user 身份）"
 # demo 只需要 webhook 一个 bot：单独装载目录，服务端秒起（全量 20 个要编译约 1 分钟）
 mkdir -p "$WORK/bots"
 cp plugins/bots/webhook.wasm "$WORK/bots/"
-cat > "$WORK/demo.yaml" <<EOF
+mkdir -p "$WORK/etc"
+cat > "$WORK/etc/config-demo.yaml" <<EOF
 server: {addr: "127.0.0.1:${DEMO_HTTP}"}
 database:
   driver: sqlite
@@ -55,8 +56,8 @@ outbox: {interval: 500ms, batch_size: 20, max_attempts: 5, stale_after: 5m}
 EOF
 DEMO_RECV_ADDR=":${DEMO_RECV_PORT}" "$WORK/receiver" > "$WORK/receiver.log" 2>&1 &
 RECV_PID=$!
-"$WORK/octopus-migrate" -config "$WORK/demo.yaml" >/dev/null 2>&1
-"$WORK/octopusd" -config "$WORK/demo.yaml" > "$WORK/server.log" 2>&1 &
+(cd "$WORK" && "$WORK/octopus-migrate" -env demo) >/dev/null 2>&1
+(cd "$WORK" && exec "$WORK/octopusd" -env demo) > "$WORK/server.log" 2>&1 &
 SERVER_PID=$!
 for i in $(seq 1 120); do
   curl -fsS "$BASE/healthz" >/dev/null 2>&1 && break

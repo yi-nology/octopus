@@ -214,6 +214,10 @@ func (a *App) ImportFromMarket(ctx context.Context, ownerID, sourcePublicID stri
 	if src.Visibility != domain.VisibilityPublic && src.OwnerID != ownerID {
 		return nil, domain.ErrNotFound
 	}
+	if src.Status != domain.StatusEnabled && src.OwnerID != ownerID {
+		// 已归档模板不对他人开放导入（市场列表只列 enabled；直接传 id 也不得绕过）
+		return nil, domain.ErrNotFound
+	}
 	name := src.Name
 	// 依次尝试原名、 (2)… (10)；i=10 尝试 (10) 后放弃
 	for i := 1; i <= 10; i++ {

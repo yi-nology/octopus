@@ -18,6 +18,7 @@ type fakeSessions struct {
 	bySid    map[string]*domain.Session
 	byPub    map[string]*domain.Session
 	reminded []*domain.Session
+	updates  int
 }
 
 func newFakeSessions() *fakeSessions {
@@ -38,6 +39,7 @@ func (f *fakeSessions) Create(_ context.Context, s *domain.Session) error {
 }
 
 func (f *fakeSessions) Update(_ context.Context, s *domain.Session) error {
+	f.updates++
 	f.bySid[s.OwnerID+"|"+s.SessionID] = s
 	f.byPub[s.PublicID] = s
 	return nil
@@ -151,6 +153,27 @@ func TestPrepareWaitingAppendsHintAndSnapshot(t *testing.T) {
 	require.Equal(t, 30, s.EscalateAfterMin)
 	require.Equal(t, 2, s.EscalateMax)
 	require.Equal(t, final, s.LastNotification)
+}
+
+// 会话通知落库单写：新建 Create 一次、已有会话 Update 一次（含 LastNotification），
+// 不再 create/update 后再补一次 update。
+func TestPrepareNotificationSingleWrite(t *testing.T) {
+	k := newKit()
+	now := time.Now().UTC()
+	_, sid1, err := k.app.PrepareAgentNotification(context.Background(), "u1", escRule(30),
+		agentEvent("permission_request"), "body1", now)
+	require.NoError(t, err)
+	require.Equal(t, 0, k.sess.updates, "new session must be created in one write")
+
+	_, sid2, err := k.app.PrepareAgentNotification(context.Background(), "u1", escRule(30),
+		agentEvent("permission_request"), "body2", now.Add(time.Second))
+	require.NoError(t, err)
+	require.Equal(t, sid1, sid2)
+	require.Equal(t, 1, k.sess.updates, "existing session must be updated in one write")
+
+	s := k.sess.bySid["u1|sid-9"]
+	require.Contains(t, s.LastNotification, "body2")
+	require.Contains(t, s.LastNotification, "待人工确认")
 }
 
 func TestPrepareRunningNoHint(t *testing.T) {

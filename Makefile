@@ -17,12 +17,12 @@ lint:
 
 run: bots build
 	mkdir -p data
-	./bin/octopus-migrate -config etc/config-local.yaml
-	./bin/octopusd -config etc/config-local.yaml
+	./bin/octopus-migrate -env local
+	./bin/octopusd -env local
 
 migrate: build
 	mkdir -p data
-	./bin/octopus-migrate -config etc/config-local.yaml
+	./bin/octopus-migrate -env local
 
 bots:
 	bash script/build_bots.sh

@@ -49,6 +49,12 @@ curl -s localhost:8080/api/v1/bots | jq
 
 本地 `etc/config-local.yaml` 配了 `auth.dev_user_id: "dev-user"`，不带 `X-Auth-*` 头时按该用户调试；生产必须由网关注入 `X-Auth-User-Id`，未注入返回 401。
 
+配置统一放在 `etc/config-{env}.yaml`（`local` / `prod`），由 `oekit/core/config` 的
+`LoadBootstrap` 严格模式加载，`octopusd` / `octopus-migrate` 用 `-env`（默认 `local`，可用
+`OCTOPUS_ENV` 覆盖）选择环境；环境变量通过 oekit `env` tag + `ApplyEnvOverlay` 覆盖 YAML
+（如 `OCTOPUS_ENCRYPTION_KEY`、`OCTOPUS_SERVER_ADDR`、`LOG_LEVEL`），本地可选 `.env`
+（`oekitconfig.LoadDotEnv`）。日志走 `oekit/logx`（YAML `log.level` / `LOG_LEVEL` 控制级别）。
+
 ## API
 
 - 统一响应包络 `{"data":...,"error":...,"request_id":"..."}`。

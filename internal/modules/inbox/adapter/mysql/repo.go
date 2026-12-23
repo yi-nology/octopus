@@ -221,14 +221,19 @@ func (r *DigestConfigRepository) DueConfigs(ctx context.Context, now time.Time, 
 		limit = 50
 	}
 	var rows []DigestConfigModel
-	if err := r.dbc(ctx).Where("enabled = ?", true).Order("created_at ASC").Limit(limit).Find(&rows).Error; err != nil {
+	// 不能在 SQL 先 Limit 再在 Go 里筛 Due：前 limit 条全未到期时会把后面
+	// 真正到期的配置饿死。取全部 enabled 逐条筛，凑满 limit 即停。
+	if err := r.dbc(ctx).Where("enabled = ?", true).Order("created_at ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := make([]*domain.DigestConfig, 0, len(rows))
+	out := make([]*domain.DigestConfig, 0, limit)
 	for _, m := range rows {
 		c := toDigestDomain(m)
 		if c.Due(now) {
 			out = append(out, c)
+			if len(out) >= limit {
+				break
+			}
 		}
 	}
 	return out, nil

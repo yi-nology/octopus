@@ -130,6 +130,13 @@ func (Prometheus) Parse(raw []byte) (domain.Event, error) {
 		sum := sha256.Sum256([]byte(alertname + "|" + first.Labels["instance"]))
 		fp = hex.EncodeToString(sum[:])
 	}
+	if fp == "" {
+		// Grafana 旧式 / 空 alerts 载荷没有 groupKey/fingerprint：按状态+标题+
+		// 正文+公共标签兜底哈希，避免所有这类事件共享空指纹（去重/工单全串号）。
+		sum := sha256.Sum256([]byte("prometheus:" + string(status) + "|" + title + "|" +
+			p.Message + "|" + formatKV(p.CommonLabels)))
+		fp = hex.EncodeToString(sum[:])
+	}
 
 	return domain.Event{
 		Source: "prometheus", Status: status, Severity: severity, Title: title,

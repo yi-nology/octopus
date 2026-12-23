@@ -76,6 +76,29 @@ func TestSessionReminderDue(t *testing.T) {
 	require.Empty(t, due)
 }
 
+func TestSessionReminderDueDoesNotStarveBehindNotDue(t *testing.T) {
+	repo := newRepo(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	mk := func(pub, sid string, last time.Time, afterMin int) {
+		s := &domain.Session{
+			PublicID: pub, OwnerID: "u1", IngestID: 1, SessionID: sid,
+			Agent: "zcode", State: domain.StateWaitingPermission, ReminderWorthy: true,
+			Priority: domain.PriorityUrgent, LastEvent: "permission_request",
+			LastNotification: "n", EscalateTargets: []string{"01JESC"},
+			EscalateAfterMin: afterMin, EscalateMax: 3, FirstSeenAt: last, LastEventAt: last,
+		}
+		require.NoError(t, repo.Create(ctx, s))
+	}
+	mk("01JS1", "sid-1", now.Add(-30*time.Minute), 120)
+	mk("01JS2", "sid-2", now.Add(-20*time.Minute), 10) // 已到期
+
+	due, err := repo.ReminderDue(ctx, now, 1)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	require.Equal(t, "01JS2", due[0].PublicID)
+}
+
 func TestSessionListFilters(t *testing.T) {
 	repo := newRepo(t)
 	now := time.Now().UTC()

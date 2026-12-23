@@ -2,9 +2,9 @@ package worker
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
+	"github.com/oekit/logx"
 	inboxapp "github.com/yi-nology/octopus/internal/modules/inbox/app"
 )
 
@@ -32,11 +32,11 @@ func (w *DigestWorker) Run(ctx context.Context) error {
 		case <-t.C:
 			n, err := w.app.DigestTick(ctx, time.Now().UTC(), w.limit)
 			if err != nil {
-				slog.Default().Error("digest tick failed", "error", err)
+				logx.Error("digest tick failed", "error", err)
 				continue
 			}
 			if n > 0 {
-				slog.Default().Info("digests sent", "count", n)
+				logx.Info("digests sent", "count", n)
 			}
 		}
 	}

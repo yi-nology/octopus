@@ -3,9 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"time"
 
+	"github.com/oekit/logx"
 	"github.com/yi-nology/octopus/internal/kernel/pagination"
 	"github.com/yi-nology/octopus/internal/modules/ingress/domain"
 	"github.com/yi-nology/octopus/internal/modules/ingress/port"
@@ -87,7 +87,7 @@ func (a *App) EscalateTick(ctx context.Context, now time.Time, limit int) (int, 
 			continue
 		}
 		if err := a.tickets.MarkEscalated(ctx, t.ID, now); err != nil {
-			slog.Default().Warn("escalate mark failed", "ticket", t.PublicID, "error", err)
+			logx.Warn("escalate mark failed", "ticket", t.PublicID, "error", err)
 			continue
 		}
 		escalated++

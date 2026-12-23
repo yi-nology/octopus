@@ -90,9 +90,10 @@ func TestCRUDAndSecretLifecycle(t *testing.T) {
 	require.Error(t, err, "只允许 http(s)")
 
 	rotated := "whsec_rotated"
+	hook2, yes := "https://ci.example.com/hook2", true
 	d2, err := a.Update(ctx, UpdateCommand{
-		OwnerID: "u1", PublicID: dto.ID, URL: "https://ci.example.com/hook2",
-		OnSuccess: true, OnFailure: true, Enabled: true, Secret: rotated,
+		OwnerID: "u1", PublicID: dto.ID, URL: &hook2,
+		OnSuccess: &yes, OnFailure: &yes, Enabled: &yes, Secret: rotated,
 	})
 	require.NoError(t, err)
 	require.Equal(t, "https://ci.example.com/hook2", d2.URL)
@@ -107,15 +108,44 @@ func TestCRUDAndSecretLifecycle(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 
+// PATCH 语义：未传字段保持原值，显式 false 才覆盖（避免局部更新把开关静默关掉）。
+func TestUpdatePartialPreservesOmittedFields(t *testing.T) {
+	a := newApp(t)
+	ctx := context.Background()
+	dto, _, err := a.Create(ctx, CreateCommand{
+		OwnerID: "u1", URL: "https://ci.example.com/hook",
+		OnSuccess: true, OnFailure: true, AllowLoopback: true,
+	})
+	require.NoError(t, err)
+
+	url2 := "https://ci.example.com/hook2"
+	d2, err := a.Update(ctx, UpdateCommand{OwnerID: "u1", PublicID: dto.ID, URL: &url2})
+	require.NoError(t, err)
+	require.Equal(t, url2, d2.URL)
+	require.True(t, d2.OnSuccess, "omitted on_success must be preserved")
+	require.True(t, d2.OnFailure, "omitted on_failure must be preserved")
+	require.True(t, d2.AllowLoopback, "omitted allow_loopback must be preserved")
+	require.True(t, d2.Enabled, "omitted enabled must be preserved")
+
+	no := false
+	d3, err := a.Update(ctx, UpdateCommand{OwnerID: "u1", PublicID: dto.ID, OnFailure: &no})
+	require.NoError(t, err)
+	require.False(t, d3.OnFailure, "explicit false must override")
+	require.True(t, d3.OnSuccess, "other flags stay untouched")
+}
+
 func TestEventMatching(t *testing.T) {
 	ok := &domain.Webhook{Enabled: true, OnSuccess: true, URL: "https://x"}
 	fail := &domain.Webhook{Enabled: true, OnFailure: true, URL: "https://x"}
 	off := &domain.Webhook{Enabled: false, OnSuccess: true, OnFailure: true, URL: "https://x"}
+	none := &domain.Webhook{Enabled: true, URL: "https://x"}
 	require.True(t, ok.Matches(domain.EventSendSucceeded))
 	require.False(t, ok.Matches(domain.EventSendFailed))
 	require.True(t, fail.Matches(domain.EventSendFailed))
 	require.False(t, off.Matches(domain.EventSendSucceeded))
 	require.True(t, fail.Matches(domain.EventSendTest), "test 事件命中任一开关")
+	require.True(t, ok.Matches(domain.EventSendTest), "test 事件命中任一开关")
+	require.False(t, none.Matches(domain.EventSendTest), "两个事件开关都关闭时不命中 test")
 }
 
 // receiver 记录请求并按脚本返回状态码（耗尽后 200）。

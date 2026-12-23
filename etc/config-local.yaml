@@ -1,11 +1,40 @@
-server: {addr: ":8080"}
+# octopus 本地开发配置（oekit/core/config：etc/config-{env}.yaml 约定，严格模式）
+# 环境变量可覆盖本文件（oekit env tag + ApplyEnvOverlay，如 OCTOPUS_SERVER_ADDR）
+server:
+  addr: ":8080"
+  read_timeout_sec: 30
+  write_timeout_sec: 30
+
 database:
   driver: sqlite
   dsn: "file:data/octopus.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
   max_open_conns: 1
   max_idle_conns: 1
-auth: {dev_user_id: "dev-user", admin_role_ids: ["1"]}
-encryption: {key: "${OCTOPUS_ENCRYPTION_KEY:octopus-v2-local-dev-key}"}
-bots: {dir: "./plugins/bots", max_instances: 2, memory_pages: 1024, call_timeout: 30s}
-outbox: {interval: 1s, batch_size: 20, max_attempts: 5, stale_after: 5m}
-telemetry: {metrics_addr: ":9090"}
+
+auth:
+  dev_user_id: "dev-user"
+  admin_role_ids: ["1"]
+
+encryption:
+  # 仅本地开发默认值；其他环境用 OCTOPUS_ENCRYPTION_KEY 覆盖
+  key: "octopus-v2-local-dev-key"
+
+bots:
+  dir: "./plugins/bots"
+  max_instances: 2
+  memory_pages: 1024
+  call_timeout: 30s
+
+outbox:
+  interval: 1s
+  batch_size: 20
+  max_attempts: 5
+  stale_after: 5m
+
+telemetry:
+  metrics_addr: ":9090"
+
+log:
+  level: info
+
+timezone: UTC

@@ -105,8 +105,8 @@ func parseGenericText(raw []byte) domain.Event {
 	if title == "" {
 		title = "事件通知"
 	}
-	if len(title) > 120 {
-		title = title[:120]
+	if runes := []rune(title); len(runes) > 120 {
+		title = string(runes[:120])
 	}
 	return domain.Event{
 		Source: "generic", Status: domain.StatusFiring, Severity: "info", Title: title,

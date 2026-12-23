@@ -168,8 +168,17 @@ func newIngestToken() (string, error) {
 }
 
 // IngestByToken ack 轮询等免身份端点按 token 定位接入端点。
+// 与 HandleIngest 同口径：仅启用态可用（停用/归档 token 失效），
+// 且 agent ack 只接受 source=agent 的接入端点凭证（其他接入 token 不能读取会话确认）。
 func (a *App) IngestByToken(ctx context.Context, token string) (*domain.Ingest, error) {
-	return a.ingests.GetByToken(ctx, token)
+	ing, err := a.loadIngest(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if ing.Source != "agent" {
+		return nil, domain.ErrNotFound
+	}
+	return ing, nil
 }
 
 // RotateToken 轮换接入凭证；返回新明文 token（仅本次可见完整值）。

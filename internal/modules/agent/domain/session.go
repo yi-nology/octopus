@@ -117,11 +117,15 @@ func (s *Session) ApplyEvent(agent, event, explicitPriority, title, message, pro
 	if notification != "" {
 		s.LastNotification = notification
 	}
-	if title != "" {
+	// 用本次事件的 title/message 重建摘要（不拼接旧事件），避免无 title 的新事件
+	// 把上一次会话内容追加进来造成上下文串味。
+	switch {
+	case message != "" && title != "":
+		s.LastMessage = message + "\n" + title
+	case message != "":
+		s.LastMessage = message
+	case title != "":
 		s.LastMessage = title
-	}
-	if message != "" {
-		s.LastMessage = message + "\n" + s.LastMessage
 	}
 	_ = project
 	_ = branch

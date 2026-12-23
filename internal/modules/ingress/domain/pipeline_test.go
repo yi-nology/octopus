@@ -80,6 +80,10 @@ func TestIsSilenced(t *testing.T) {
 
 	noHit := Rule{Silence: []RuleSilence{{Match: map[string]string{"alertname": "Other"}}}}
 	require.False(t, IsSilenced(&noHit, firingEvent().Vars, now))
+
+	// 表达式编译失败不得静默（fail-open，避免坏配置永久吞告警）
+	broken := Rule{Silence: []RuleSilence{{Expr: `env ==`}}}
+	require.False(t, IsSilenced(&broken, firingEvent().Vars, now))
 }
 
 func TestApplyEnrich(t *testing.T) {

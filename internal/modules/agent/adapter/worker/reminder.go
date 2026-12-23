@@ -2,9 +2,9 @@ package worker
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
+	"github.com/oekit/logx"
 	agentapp "github.com/yi-nology/octopus/internal/modules/agent/app"
 )
 
@@ -32,11 +32,11 @@ func (w *ReminderWorker) Run(ctx context.Context) error {
 		case <-t.C:
 			n, err := w.app.EscalateTick(ctx, time.Now().UTC(), w.limit)
 			if err != nil {
-				slog.Default().Error("agent reminder tick failed", "error", err)
+				logx.Error("agent reminder tick failed", "error", err)
 				continue
 			}
 			if n > 0 {
-				slog.Default().Info("agent reminders sent", "count", n)
+				logx.Info("agent reminders sent", "count", n)
 			}
 		}
 	}

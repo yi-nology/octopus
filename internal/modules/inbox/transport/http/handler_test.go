@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/cloudwego/hertz/pkg/app/server"
@@ -81,4 +82,25 @@ func TestInboxReadAPIAndDigestCRUD(t *testing.T) {
 
 	resp = performJSON(t, h, "PATCH", "/api/v1/digests/x", `{"name":"n","channel_id":"c","window_hours":1}`)
 	require.Equal(t, 404, resp.Code)
+}
+
+// PATCH 局部更新：只传 enabled 不得要求/覆盖 name/channel_id/window_hours。
+func TestDigestPartialPatch(t *testing.T) {
+	h := newInboxHandler(t)
+	resp := performJSON(t, h, "POST", "/api/v1/digests",
+		`{"name":"daily","channel_id":"01JC","template_id":"01JT","window_hours":24}`)
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	var created struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+
+	resp = performJSON(t, h, "PATCH", "/api/v1/digests/"+created.Data.ID, `{"enabled":false}`)
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	require.Contains(t, resp.Body.String(), `"name":"daily"`)
+	require.Contains(t, resp.Body.String(), `"channel_id":"01JC"`)
+	require.Contains(t, resp.Body.String(), `"window_hours":24`)
+	require.Contains(t, resp.Body.String(), `"enabled":false`)
 }

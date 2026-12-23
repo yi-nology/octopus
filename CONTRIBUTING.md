@@ -17,6 +17,8 @@ make run       # migrate + :8080（SQLite，dev_user 身份）
 
 本地起服后 `http://localhost:8080` 即管理台；`etc/config-local.yaml` 的
 `auth.dev_user_id` 提供开发态身份（生产由网关注入 `X-Auth-*` 头）。
+配置均位于 `etc/config-{env}.yaml`，用 `-env` 选择；环境变量经 oekit `env` tag +
+`ApplyEnvOverlay` 覆盖 YAML
 
 ## 提交前
 

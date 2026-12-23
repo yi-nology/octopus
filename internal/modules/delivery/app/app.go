@@ -126,7 +126,7 @@ func (a *App) Enqueue(ctx context.Context, cmd EnqueueCommand) (*JobDTO, error) 
 	if err := a.jobs.Create(ctx, j); err != nil {
 		if kerrors.CodeOf(err) == kerrors.CodeIdempotencyConflict && cmd.IdempotencyKey != "" {
 			existing, getErr := a.jobs.GetByIdempotency(ctx, ch.ID, cmd.IdempotencyKey)
-			if getErr == nil {
+			if getErr == nil && existing != nil {
 				return toJobDTO(existing), nil
 			}
 		}
@@ -177,7 +177,12 @@ func (a *App) ProcessJob(ctx context.Context, id uint64) error {
 		return nil
 	}
 	ch, err := a.channels.GetSnapshotByID(ctx, j.ChannelID)
-	if err != nil || ch.Status != "enabled" {
+	if err != nil {
+		// 读取通道失败（DB/解密瞬态错误）不判终态：返回错误让 job 留待陈旧回收重试，
+		// 否则一次瞬态读失败会把消息永久标 failed。
+		return err
+	}
+	if ch == nil || ch.Status != "enabled" {
 		return a.fail(ctx, j, "channel_unavailable", "channel unavailable")
 	}
 
@@ -188,7 +193,8 @@ func (a *App) ProcessJob(ctx context.Context, id uint64) error {
 	finish := a.clock.Now()
 	durationMS := int(finish.Sub(start).Milliseconds())
 
-	ok := sendErr == nil && res.StatusCode < 400
+	// 成功必须带合法 2xx/3xx 状态码：插件漏填 status_code（0）不得被当成成功。
+	ok := sendErr == nil && res.StatusCode >= 200 && res.StatusCode < 400
 	status := domain.AttemptSuccess
 	code, msg, retryable := "", "", false
 	if !ok {

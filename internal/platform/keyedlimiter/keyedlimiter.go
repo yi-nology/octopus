@@ -37,7 +37,7 @@ func WithIdleTTL(ttl time.Duration) Option {
 }
 
 type Registry[K comparable] struct {
-	mu             sync.Mutex
+	mu             sync.RWMutex
 	kl             *ratelimit.KeyedLimiterOf[K]
 	burst          int
 	defaultPerMin  int
@@ -94,8 +94,12 @@ func (r *Registry[K]) normRate(perMin int) int {
 // AllowWithRetryAfter 获取配额；拒绝时返回建议 Retry-After 秒数（至少 1）。
 func (r *Registry[K]) AllowWithRetryAfter(key K, perMin int) (int, bool) {
 	perMin = r.normRate(perMin)
-	wait, ok, overCap := r.kl.AllowWithRateWithRetryAfter(key, int64(perMin),
+	// 与 Reset 互斥：Reset 重建 kl 并 Close 旧实例，并发 Allow 不能读到已关闭/半替换的 kl。
+	r.mu.RLock()
+	kl := r.kl
+	wait, ok, overCap := kl.AllowWithRateWithRetryAfter(key, int64(perMin),
 		func() ratelimit.Limiter { return r.newBucket(perMin) })
+	r.mu.RUnlock()
 	if ok {
 		return 0, true
 	}
@@ -115,4 +119,8 @@ func (r *Registry[K]) Reset() {
 }
 
 // Len 当前登记条目数（观测用）。
-func (r *Registry[K]) Len() int { return r.kl.Len() }
+func (r *Registry[K]) Len() int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.kl.Len()
+}

@@ -2,9 +2,9 @@ package worker
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
+	"github.com/oekit/logx"
 	"github.com/yi-nology/octopus/internal/kernel/clock"
 	"github.com/yi-nology/octopus/internal/modules/delivery/app"
 	"github.com/yi-nology/octopus/internal/modules/delivery/port"
@@ -42,7 +42,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			return ctx.Err()
 		case <-t.C:
 			if err := w.Tick(ctx); err != nil {
-				slog.Default().Error("outbox tick failed", "error", err)
+				logx.Error("outbox tick failed", "error", err)
 			}
 		}
 	}

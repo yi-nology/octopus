@@ -17,10 +17,12 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/octopusd ./cmd/oct
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/octopus-migrate ./cmd/octopus-migrate
 
 FROM gcr.io/distroless/static-debian12:nonroot
+WORKDIR /app
 COPY --from=build /out/octopusd /octopusd
 COPY --from=build /out/octopus-migrate /octopus-migrate
 COPY --from=build /src/plugins/bots /plugins/bots
-COPY --from=build /src/etc/config-container.yaml /etc/octopus/config.yaml
+COPY --from=build /src/etc/config-prod.yaml /app/etc/config-prod.yaml
 USER nonroot:nonroot
 EXPOSE 8080
-ENTRYPOINT ["/octopusd", "-config", "/etc/octopus/config.yaml"]
+ENTRYPOINT ["/octopusd"]
+CMD ["-env", "prod"]

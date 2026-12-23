@@ -37,9 +37,16 @@ func (h *Handler) beginIngest(c *app.RequestContext) (token string, ok bool) {
 	return token, true
 }
 
-func (h *Handler) serveEvent(ctx context.Context, c *app.RequestContext, ev domain.Event) {
+// serveDialect 方言入口统一骨架：先限速 + 体长校验（拒载早于 JSON 解析，
+// 避免被限流的请求仍消耗翻译 CPU），再翻译并走统一管线。
+func (h *Handler) serveDialect(ctx context.Context, c *app.RequestContext, translate func() (domain.Event, error)) {
 	token, ok := h.beginIngest(c)
 	if !ok {
+		return
+	}
+	ev, err := translate()
+	if err != nil {
+		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
 		return
 	}
 	res, err := h.app.HandleEvent(ctx, token, c.Query("template_id"), ev)
@@ -52,22 +59,12 @@ func (h *Handler) serveEvent(ctx context.Context, c *app.RequestContext, ev doma
 
 // ingestNtfy ntfy 发布协议方言（客户端把 base-url 配成本路径前缀、topic 配成 token）。
 func (h *Handler) ingestNtfy(ctx context.Context, c *app.RequestContext) {
-	ev, err := translateNtfy(c)
-	if err != nil {
-		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
-		return
-	}
-	h.serveEvent(ctx, c, ev)
+	h.serveDialect(ctx, c, func() (domain.Event, error) { return translateNtfy(c) })
 }
 
 // ingestSlack Slack Incoming Webhook 方言（{"text": ...}，兼容 blocks 纯文本抽取）。
 func (h *Handler) ingestSlack(ctx context.Context, c *app.RequestContext) {
-	ev, err := translateSlack(c)
-	if err != nil {
-		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
-		return
-	}
-	h.serveEvent(ctx, c, ev)
+	h.serveDialect(ctx, c, func() (domain.Event, error) { return translateSlack(c) })
 }
 
 // ntfyAction JSON 发布体里的动作（http/view 两类）。
@@ -92,7 +89,7 @@ func translateNtfy(c *app.RequestContext) (domain.Event, error) {
 	status := domain.StatusFiring
 	var actions []ntfyAction
 
-	if strings.Contains(string(c.GetHeader("Content-Type")), "json") {
+	if strings.Contains(strings.ToLower(string(c.GetHeader("Content-Type"))), "json") {
 		var p struct {
 			Title    string       `json:"title"`
 			Message  string       `json:"message"`
@@ -375,12 +372,7 @@ func (h *Handler) ingestFeishu(ctx context.Context, c *app.RequestContext) {
 }
 
 func (h *Handler) serveRobot(ctx context.Context, c *app.RequestContext, source string) {
-	ev, err := translateRobot(c, source)
-	if err != nil {
-		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
-		return
-	}
-	h.serveEvent(ctx, c, ev)
+	h.serveDialect(ctx, c, func() (domain.Event, error) { return translateRobot(c, source) })
 }
 
 // translateRobot 钉钉/企微/飞书三种自定义机器人载荷 → 统一 Event。

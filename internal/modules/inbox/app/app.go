@@ -3,10 +3,10 @@ package app
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/oekit/logx"
 	"github.com/yi-nology/octopus/internal/kernel/clock"
 	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
 	"github.com/yi-nology/octopus/internal/kernel/id"
@@ -42,13 +42,13 @@ var _ ingressport.InboxRecorder = (*App)(nil)
 
 // Record ingress hook：每条实际投递的入站事件落一条收件箱（fire-and-forget）。
 func (a *App) Record(ctx context.Context, ownerID string, ev ingressdomain.Event, content string, now time.Time) {
-	priority := firstNonEmpty(ev.Vars["priority"], ev.Severity, "info")
+	priority := truncateRunes(firstNonEmpty(ev.Vars["priority"], ev.Severity, "info"), 16)
 	item := &domain.Item{
 		PublicID: a.ids.New(), OwnerID: ownerID, Source: ev.Source,
-		Priority: priority, Title: ev.Title, Content: content, CreatedAt: now,
+		Priority: priority, Title: truncateRunes(ev.Title, 256), Content: content, CreatedAt: now,
 	}
 	if err := a.items.Create(ctx, item); err != nil {
-		slog.Default().Warn("inbox record failed", "owner", ownerID, "error", err)
+		logx.Warn("inbox record failed", "owner", ownerID, "error", err)
 	}
 }
 
@@ -141,20 +141,39 @@ func (a *App) CreateDigest(ctx context.Context, cmd UpsertDigestCommand) (*Diges
 	return toDigestDTO(c), nil
 }
 
-func (a *App) UpdateDigest(ctx context.Context, ownerID string, cmd UpsertDigestCommand) (*DigestConfigDTO, error) {
-	if err := validateDigest(cmd.Name, cmd.ChannelID, cmd.WindowHours); err != nil {
-		return nil, err
-	}
+// UpdateDigestCommand PATCH 语义：指针 nil = 保持原值（显式空串/false 才覆盖）。
+type UpdateDigestCommand struct {
+	OwnerID     string
+	PublicID    string
+	Name        *string
+	ChannelID   *string
+	TemplateID  *string
+	WindowHours *int
+	Enabled     *bool
+}
+
+func (a *App) UpdateDigest(ctx context.Context, ownerID string, cmd UpdateDigestCommand) (*DigestConfigDTO, error) {
 	c, err := a.digests.GetByPublicID(ctx, ownerID, cmd.PublicID)
 	if err != nil {
 		return nil, err
 	}
-	c.Name = cmd.Name
-	c.ChannelID = cmd.ChannelID
-	c.TemplateID = cmd.TemplateID
-	c.WindowHours = cmd.WindowHours
+	if cmd.Name != nil {
+		c.Name = *cmd.Name
+	}
+	if cmd.ChannelID != nil {
+		c.ChannelID = *cmd.ChannelID
+	}
+	if cmd.TemplateID != nil {
+		c.TemplateID = *cmd.TemplateID
+	}
+	if cmd.WindowHours != nil {
+		c.WindowHours = *cmd.WindowHours
+	}
 	if cmd.Enabled != nil {
 		c.Enabled = *cmd.Enabled
+	}
+	if err := validateDigest(c.Name, c.ChannelID, c.WindowHours); err != nil {
+		return nil, err
 	}
 	c.UpdatedAt = a.clock.Now()
 	if err := a.digests.Update(ctx, c); err != nil {
@@ -190,6 +209,10 @@ func (a *App) DeleteDigest(ctx context.Context, ownerID, publicID string) error 
 	return a.digests.Delete(ctx, ownerID, publicID)
 }
 
+// digestBatchLimit 单次 digest 聚合上限；超过时保留水位，下个 tick 继续消化余量，
+// 否则 MarkRun 会把截断在批次外的 inbox 行永久跳过（digested_at 恒 NULL 且低于新 cutoff）。
+const digestBatchLimit = 1000
+
 // DigestTick digest 巡检：到期 config 聚合未消化 inbox 发送并标记；空跑跳过。
 func (a *App) DigestTick(ctx context.Context, now time.Time, limit int) (int, error) {
 	due, err := a.digests.DueConfigs(ctx, now, limit)
@@ -199,20 +222,23 @@ func (a *App) DigestTick(ctx context.Context, now time.Time, limit int) (int, er
 	sent := 0
 	for _, c := range due {
 		cutoff := c.Cutoff(now)
-		rows, err := a.items.Undigested(ctx, c.OwnerID, cutoff, 1000)
+		rows, err := a.items.Undigested(ctx, c.OwnerID, cutoff, digestBatchLimit)
 		if err != nil {
-			slog.Default().Warn("digest load failed", "config", c.PublicID, "error", err)
+			logx.Warn("digest load failed", "config", c.PublicID, "error", err)
 			continue
 		}
 		if len(rows) == 0 {
 			// 空跑也推进水位，避免零值 config 每 tick 空扫
-			_ = a.digests.MarkRun(ctx, c.ID, now)
+			if err := a.digests.MarkRun(ctx, c.ID, now); err != nil {
+				logx.Warn("digest watermark update failed", "config", c.PublicID, "error", err)
+			}
 			continue
 		}
+		truncated := len(rows) >= digestBatchLimit
 		content := a.renderDigest(ctx, c.OwnerID, c.TemplateID, rows, c.WindowHours)
 		if err := a.deliver.QuickEnqueue(ctx, c.OwnerID, c.ChannelID, content); err != nil {
 			// 发送失败不标记：下轮重聚合
-			slog.Default().Warn("digest send failed", "config", c.PublicID, "error", err)
+			logx.Warn("digest send failed", "config", c.PublicID, "error", err)
 			continue
 		}
 		ids := make([]uint64, 0, len(rows))
@@ -220,10 +246,15 @@ func (a *App) DigestTick(ctx context.Context, now time.Time, limit int) (int, er
 			ids = append(ids, r.ID)
 		}
 		if err := a.items.MarkDigested(ctx, c.OwnerID, ids, now); err != nil {
-			slog.Default().Warn("digest mark failed", "config", c.PublicID, "error", err)
+			logx.Warn("digest mark failed", "config", c.PublicID, "error", err)
 			continue
 		}
-		_ = a.digests.MarkRun(ctx, c.ID, now)
+		if truncated {
+			logx.Warn("digest batch truncated; keeping watermark for next tick",
+				"config", c.PublicID, "batch", len(rows))
+		} else if err := a.digests.MarkRun(ctx, c.ID, now); err != nil {
+			logx.Warn("digest watermark update failed", "config", c.PublicID, "error", err)
+		}
 		sent++
 	}
 	return sent, nil
@@ -262,7 +293,7 @@ func (a *App) renderDigest(ctx context.Context, ownerID, templateID string, rows
 	}
 	out, err := a.renderer.RenderByID(ctx, ownerID, templateID, vars)
 	if err != nil {
-		slog.Default().Warn("digest template render failed, fallback", "template", templateID, "error", err)
+		logx.Warn("digest template render failed, fallback", "template", templateID, "error", err)
 		return fmt.Sprintf("📬 摘要（近 %dh）\n\n%s\n共 %d 条。", windowHours, b.String(), len(rows))
 	}
 	return out
@@ -289,6 +320,15 @@ func boolOrDefault(v *bool, d bool) bool {
 		return *v
 	}
 	return d
+}
+
+// truncateRunes 按字符数截断（列宽是 varchar 字符数；不破坏 UTF-8）。
+func truncateRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
 }
 
 func validateDigest(name, channelID string, windowHours int) error {

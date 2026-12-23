@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
@@ -24,7 +25,19 @@ func Middleware(cfg config.AuthConfig) app.HandlerFunc {
 		admins[r] = true
 	}
 	return func(ctx context.Context, c *app.RequestContext) {
+		// Path()/PathOriginal()：Hertz/fasthttp 的 Path() 会规范化 .. 与 //，
+		// 必须看原始路径（含 percent-encoded 形式）才能拒绝绕过免鉴权前缀的畸形路径。
 		path := string(c.Request.URI().Path())
+		rawPath := string(c.Request.URI().PathOriginal())
+		if isUnnormalizedPath(rawPath) || isUnnormalizedPath(path) {
+			reqID, _ := c.Get("request_id")
+			c.AbortWithStatusJSON(400, map[string]any{
+				"data":       nil,
+				"error":      map[string]string{"code": "invalid_argument", "message": "invalid request path"},
+				"request_id": reqID,
+			})
+			return
+		}
 		if path == "/healthz" || path == "/readyz" || path == "/metrics" ||
 			strings.HasPrefix(path, "/api/v1/ingest/") || // token 免身份入口
 			strings.HasPrefix(path, "/api/v1/ingest-") || // ntfy/slack 方言入口（注意不能用 /ingest 前缀，会吞掉 /ingests 管理面）
@@ -52,12 +65,16 @@ func Middleware(cfg config.AuthConfig) app.HandlerFunc {
 			})
 			return
 		}
-		roles := strings.Split(string(c.Request.Header.Peek("X-Auth-Role-Ids")), ",")
+		var roles []string
 		isAdmin := false
-		for _, r := range roles {
-			if admins[strings.TrimSpace(r)] {
+		for _, r := range strings.Split(string(c.Request.Header.Peek("X-Auth-Role-Ids")), ",") {
+			r = strings.TrimSpace(r)
+			if r == "" {
+				continue
+			}
+			roles = append(roles, r)
+			if admins[r] {
 				isAdmin = true
-				break
 			}
 		}
 		c.Set(identityKey, Identity{
@@ -68,6 +85,14 @@ func Middleware(cfg config.AuthConfig) app.HandlerFunc {
 		})
 		c.Next(ctx)
 	}
+}
+
+func isUnnormalizedPath(p string) bool {
+	if strings.Contains(p, "..") || strings.Contains(p, "//") {
+		return true
+	}
+	decoded, err := url.PathUnescape(p)
+	return err == nil && (strings.Contains(decoded, "..") || strings.Contains(decoded, "//"))
 }
 
 func From(c *app.RequestContext) Identity {

@@ -68,11 +68,14 @@ func contains(list []string, v string) bool {
 	}
 	return false
 }
-func (f *fakeItems) Undigested(_ context.Context, ownerID string, cutoff time.Time, _ int) ([]*domain.Item, error) {
+func (f *fakeItems) Undigested(_ context.Context, ownerID string, cutoff time.Time, limit int) ([]*domain.Item, error) {
 	var out []*domain.Item
 	for _, i := range f.items {
 		if i.OwnerID == ownerID && i.DigestedAt == nil && i.CreatedAt.After(cutoff) {
 			out = append(out, i)
+			if limit > 0 && len(out) >= limit {
+				break
+			}
 		}
 	}
 	return out, nil
@@ -235,6 +238,17 @@ func TestDigestTickAggregatesAndMarks(t *testing.T) {
 	require.Equal(t, 3, len(k.items.digested[0]))
 }
 
+// 超长事件标题/优先级按列宽字符截断，避免 MySQL 写库失败导致收件箱丢事件。
+func TestRecordTruncatesLongTitleAndPriority(t *testing.T) {
+	k := newKit()
+	ev := ingressdomain.Event{Source: "generic", Title: strings.Repeat("标", 300), Severity: "critical"}
+	ev.Vars = map[string]string{"priority": strings.Repeat("p", 30)}
+	k.app.Record(context.Background(), "u1", ev, "body", time.Now().UTC())
+	require.Len(t, k.items.items, 1)
+	require.Equal(t, 256, len([]rune(k.items.items[0].Title)))
+	require.Equal(t, 16, len(k.items.items[0].Priority))
+}
+
 func TestDigestDisabledNotDue(t *testing.T) {
 	k := newKit()
 	now := time.Now().UTC()
@@ -316,6 +330,32 @@ func TestDigestTruncatesBeyond50(t *testing.T) {
 	require.Contains(t, k.del.sent[0], "另有 10 条", "50 截断 + 余量提示")
 	// 全部 60 条都标记消化（不只截断的 50）
 	require.Len(t, k.items.digested[0], 60)
+}
+
+// 超过单批上限时不得推进水位：截断在批次外的行必须在下一 tick 继续消化，不能被永久跳过。
+func TestDigestBatchOverLimitKeepsWatermark(t *testing.T) {
+	k := newKit()
+	now := time.Now().UTC()
+	_, err := k.app.CreateDigest(context.Background(), UpsertDigestCommand{
+		OwnerID: "u1", Name: "d", ChannelID: "01JC", WindowHours: 24,
+	})
+	require.NoError(t, err)
+	for i := 0; i < digestBatchLimit+1; i++ {
+		k.app.Record(context.Background(), "u1", agentEvent(), "body", now.Add(time.Duration(i+1)*time.Millisecond))
+	}
+
+	n, err := k.app.DigestTick(context.Background(), now, 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Nil(t, k.dg.configs[0].LastDigestAt, "truncated batch must not advance watermark")
+	require.Len(t, k.items.digested[0], digestBatchLimit)
+
+	n, err = k.app.DigestTick(context.Background(), now, 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.NotNil(t, k.dg.configs[0].LastDigestAt, "final partial batch advances watermark")
+	require.Len(t, k.items.digested, 2)
+	require.Len(t, k.items.digested[1], 1)
 }
 
 func TestDigestCustomTemplateFallbackOnRenderError(t *testing.T) {

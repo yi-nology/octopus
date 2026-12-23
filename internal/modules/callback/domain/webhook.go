@@ -42,18 +42,23 @@ func (w *Webhook) Matches(event string) bool {
 	switch event {
 	case EventSendSucceeded:
 		return w.OnSuccess
-	case EventSendFailed, EventSendTest:
-		return w.OnFailure || event == EventSendTest
+	case EventSendFailed:
+		return w.OnFailure
+	case EventSendTest:
+		// 测试事件用于探测连通性：至少配置了任一事件开关才命中
+		return w.OnSuccess || w.OnFailure
 	default:
 		return false
 	}
 }
 
 // NewSecret 生成回调签名密钥（whsec_ + 32 hex）。
-func NewSecret() string {
+func NewSecret() (string, error) {
 	var b [16]byte
-	_, _ = rand.Read(b[:])
-	return "whsec_" + hex.EncodeToString(b[:])
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("generate webhook secret: %w", err)
+	}
+	return "whsec_" + hex.EncodeToString(b[:]), nil
 }
 
 // ValidateConfig 创建/更新校验。

@@ -97,13 +97,16 @@ func (f *fakeAttempts) ListByJobID(context.Context, uint64) ([]*domain.Attempt, 
 	return f.items, nil
 }
 
-type fakeChannels struct{ snap *channelport.Snapshot }
+type fakeChannels struct {
+	snap *channelport.Snapshot
+	err  error
+}
 
 func (f *fakeChannels) GetSnapshot(context.Context, string, string) (*channelport.Snapshot, error) {
-	return f.snap, nil
+	return f.snap, f.err
 }
 func (f *fakeChannels) GetSnapshotByID(context.Context, uint64) (*channelport.Snapshot, error) {
-	return f.snap, nil
+	return f.snap, f.err
 }
 
 type fakeTemplates struct {
@@ -187,6 +190,31 @@ func TestProcessRetriesAndFails(t *testing.T) {
 	a2 := newApp(jobs2, attempts2, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{}, n)
 	require.NoError(t, a2.ProcessJob(context.Background(), 1))
 	require.True(t, jobs2.failed)
+}
+
+// 通道读取瞬态错误（DB/解密）不得把 job 判终态：返回错误留待陈旧回收重试。
+func TestProcessChannelLookupTransientErrorNotTerminal(t *testing.T) {
+	jobs := &fakeJobs{job: processingJob(3)}
+	attempts := &fakeAttempts{}
+	ch := &fakeChannels{err: errors.New("db temporarily unavailable")}
+	a := newApp(jobs, attempts, ch, &fakeTemplates{}, notifier.NewNoop())
+	err := a.ProcessJob(context.Background(), 1)
+	require.Error(t, err)
+	require.False(t, jobs.failed)
+	require.False(t, jobs.retried)
+	require.False(t, jobs.succeeded)
+	require.Empty(t, attempts.items)
+}
+
+// 插件漏填 status_code（0）不得被当作 2xx 成功。
+func TestProcessZeroStatusIsFailure(t *testing.T) {
+	jobs := &fakeJobs{job: processingJob(3)}
+	n := notifier.NewNoop()
+	n.Result = port.Result{} // StatusCode 0, err nil
+	a := newApp(jobs, &fakeAttempts{}, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{}, n)
+	require.NoError(t, a.ProcessJob(context.Background(), 1))
+	require.True(t, jobs.failed)
+	require.False(t, jobs.succeeded)
 }
 
 func TestProcessDoesNotRetry4xx(t *testing.T) {

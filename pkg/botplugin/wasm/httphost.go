@@ -77,12 +77,7 @@ func (h *Host) httpRequest(ctx context.Context, m api.Module, reqPtr, reqLen uin
 	if code != 0 {
 		return code
 	}
-	h.mu.Lock()
-	h.nextHandle++
-	handle := h.nextHandle
-	h.mu.Unlock()
-	h.responses.Store(handle, resp)
-	return handle
+	return h.storeResponse(m.Name(), resp)
 }
 
 func (h *Host) doHTTP(ctx context.Context, req wireHTTPRequest, caps networkCaps) ([]byte, int32) {
@@ -114,6 +109,9 @@ func (h *Host) doHTTP(ctx context.Context, req wireHTTPRequest, caps networkCaps
 		Timeout: timeout,
 		Transport: &http.Transport{
 			Proxy: nil,
+			// 连接层复检解析结果并直连已校验 IP：checkURL 只看首次解析，
+			// 缺这层会被 DNS rebinding（首查公网、拨号时解析到内网）绕过。
+			DialContext: wsNetDial(req.AllowLoopback, caps),
 		},
 		CheckRedirect: func(r *http.Request, via []*http.Request) error {
 			if len(via) >= 3 {
@@ -150,20 +148,19 @@ func (h *Host) doHTTP(ctx context.Context, req wireHTTPRequest, caps networkCaps
 	return out, 0
 }
 
-func (h *Host) httpResponseLen(handle int32) uint32 {
-	v, ok := h.responses.Load(handle)
+func (h *Host) httpResponseLen(_ context.Context, m api.Module, handle int32) uint32 {
+	buf, ok := h.loadResponseFor(m.Name(), handle)
 	if !ok {
 		return 0
 	}
-	return uint32(len(v.([]byte)))
+	return uint32(len(buf))
 }
 
 func (h *Host) httpResponseRead(_ context.Context, m api.Module, handle int32, ptr, capacity uint32) uint32 {
-	v, ok := h.responses.Load(handle)
+	buf, ok := h.loadResponseFor(m.Name(), handle)
 	if !ok {
 		return 0
 	}
-	buf := v.([]byte)
 	if uint32(len(buf)) > capacity {
 		return 0
 	}
@@ -173,7 +170,9 @@ func (h *Host) httpResponseRead(_ context.Context, m api.Module, handle int32, p
 	return uint32(len(buf))
 }
 
-func (h *Host) httpResponseClose(handle int32) { h.responses.Delete(handle) }
+func (h *Host) httpResponseClose(_ context.Context, m api.Module, handle int32) {
+	h.deleteResponseFor(m.Name(), handle)
+}
 
 func (h *Host) logMessage(_ context.Context, m api.Module, level, ptr, length uint32) {
 	buf, ok := m.Memory().Read(ptr, length)

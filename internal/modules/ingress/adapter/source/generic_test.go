@@ -1,12 +1,22 @@
 package source
 
 import (
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/yi-nology/octopus/internal/modules/ingress/domain"
 )
+
+func TestGenericPlainTextTitleTruncationRuneSafe(t *testing.T) {
+	long := strings.Repeat("汉", 130) + "\nsecond line"
+	ev, err := Generic{}.Parse([]byte(long))
+	require.NoError(t, err)
+	require.True(t, utf8.ValidString(ev.Title), "title must stay valid UTF-8")
+	require.Equal(t, 120, utf8.RuneCountInString(ev.Title))
+}
 
 func TestGenericJSONEvent(t *testing.T) {
 	ev, err := Generic{}.Parse([]byte(`{

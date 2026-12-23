@@ -63,6 +63,20 @@ func TestApplyEventResetsAckAndEscalate(t *testing.T) {
 	require.Nil(t, s.LastEscalatedAt)
 }
 
+// 新事件摘要只反映本次事件；旧事件内容不得被拼接进来。
+func TestApplyEventMessageDoesNotLeakPrevious(t *testing.T) {
+	now := time.Now().UTC()
+	s := newSession()
+	s.ApplyEvent("zcode", "permission_request", "", "title1", "msg1", "", "", "", "n", nil, 0, 0, now)
+	require.Equal(t, "msg1\ntitle1", s.LastMessage)
+
+	s.ApplyEvent("zcode", "error", "", "", "msg2", "", "", "", "n", nil, 0, 0, now.Add(time.Second))
+	require.Equal(t, "msg2", s.LastMessage, "no title must not append previous event message")
+
+	s.ApplyEvent("zcode", "error", "", "title3", "", "", "", "", "n", nil, 0, 0, now.Add(2*time.Second))
+	require.Equal(t, "title3", s.LastMessage)
+}
+
 func TestAppendHintOnlyWhenWaiting(t *testing.T) {
 	now := time.Now().UTC()
 	s := newSession()

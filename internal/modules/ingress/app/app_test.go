@@ -404,6 +404,22 @@ func TestRuleActionSubscribersMerged(t *testing.T) {
 	require.True(t, chs["sub-bob"])
 }
 
+// 仅 subscribers、无直连 channels 的动作同样有效（此前被 len(Channels)==0 跳过）。
+func TestRuleActionSubscribersOnlyDelivers(t *testing.T) {
+	cfg := domain.Config{Rules: []domain.Rule{{
+		Match:   domain.RuleMatch{},
+		Actions: []domain.RuleAction{{Subscribers: []string{"alice"}}},
+	}}}
+	kit := newKit(ingestWith(cfg), promEvent(domain.StatusFiring))
+	kit.app = kit.app.WithSubscriberResolver(fakeSubscribers{})
+	res, err := kit.app.HandleIngest(context.Background(), "tok", "", nil)
+	require.NoError(t, err)
+	require.True(t, res.Accepted)
+	require.Equal(t, 1, res.Delivered)
+	require.Len(t, kit.deliver.sent, 1)
+	require.Equal(t, "sub-alice", kit.deliver.sent[0].ch)
+}
+
 func TestSubscribersSkippedWithoutResolver(t *testing.T) {
 	cfg := domain.Config{Rules: []domain.Rule{{
 		Match:   domain.RuleMatch{},

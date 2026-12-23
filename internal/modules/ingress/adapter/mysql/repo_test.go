@@ -67,6 +67,30 @@ func TestIngestCRUDAndToken(t *testing.T) {
 	require.Len(t, rows, 1)
 }
 
+// 唯一键冲突归类：owner+name 冲突与 token 冲突必须可区分（否则重名报 token 冲突）。
+func TestIngestDuplicateNameVsTokenConflict(t *testing.T) {
+	repo, _ := newRepos(t)
+	ctx := context.Background()
+	ing := newIngest(t, "01JN1", "tok-n1")
+	require.NoError(t, repo.Create(ctx, ing))
+
+	dupName := newIngest(t, "01JN2", "tok-n2")
+	require.ErrorIs(t, repo.Create(ctx, dupName), domain.ErrNameConflict)
+
+	dupTok := newIngest(t, "01JN3", "tok-n1")
+	dupTok.Name = "other"
+	require.ErrorIs(t, repo.Create(ctx, dupTok), domain.ErrTokenConflict)
+
+	ing2 := newIngest(t, "01JN4", "tok-n4")
+	ing2.Name = "other-2"
+	require.NoError(t, repo.Create(ctx, ing2))
+	ing2.Name = ing.Name
+	require.ErrorIs(t, repo.Update(ctx, ing2), domain.ErrNameConflict)
+	ing2.Name = "renamed"
+	ing2.Token = "tok-n1"
+	require.ErrorIs(t, repo.Update(ctx, ing2), domain.ErrTokenConflict)
+}
+
 func TestTicketUpsertSuppressEscalate(t *testing.T) {
 	repo, tickets := newRepos(t)
 	ing := newIngest(t, "01JING", "tok-1")
@@ -120,4 +144,28 @@ func TestTicketUpsertSuppressEscalate(t *testing.T) {
 	due, err = tickets.EscalateDue(context.Background(), future.Add(time.Hour), future, 10)
 	require.NoError(t, err)
 	require.Empty(t, due)
+}
+
+func TestTicketEscalateDueDoesNotStarveBehindNotDue(t *testing.T) {
+	_, tickets := newRepos(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	mk := func(pub, fp string, last time.Time, afterMin int) {
+		tk := &domain.Ticket{
+			PublicID: pub, OwnerID: "u1", IngestID: 1, Fingerprint: fp,
+			Source: "prometheus", Status: domain.StatusFiring, Title: "t", LastMessage: "m",
+			FirstSeenAt: last, LastNotifiedAt: last,
+			EscalateTargets: []string{"01JESC"}, EscalateAfterMin: afterMin, EscalateMax: 3,
+		}
+		require.NoError(t, tickets.Create(ctx, tk))
+	}
+	// 前两条 last_notified_at 更早但 after_min 很大（未到期），按 SQL Limit=1 会饿死第三条
+	mk("01JT1", "fp-1", now.Add(-30*time.Minute), 120)
+	mk("01JT2", "fp-2", now.Add(-25*time.Minute), 120)
+	mk("01JT3", "fp-3", now.Add(-20*time.Minute), 10) // 已到期
+
+	due, err := tickets.EscalateDue(ctx, now, now, 1)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	require.Equal(t, "01JT3", due[0].PublicID)
 }

@@ -80,20 +80,28 @@ func (c *wsConn) read(timeout time.Duration) (data []byte, closed, ok bool) {
 	}
 }
 
-func (h *Host) wsGet(id int32) *wsConn {
+func (h *Host) wsGet(owner string, id int32) *wsConn {
 	h.wsMu.Lock()
 	defer h.wsMu.Unlock()
-	return h.ws[id]
+	c := h.ws[id]
+	// 访问控制按插件隔离（state KV 桥接的 handle 需被发送池实例复用）；
+	// c.owner 保留创建实例名用于 closeWSByOwner 精确回收。
+	if c == nil || pluginKey(c.owner) != pluginKey(owner) {
+		return nil
+	}
+	return c
 }
 
-func (h *Host) wsDrop(id int32) {
+func (h *Host) wsDrop(owner string, id int32) {
 	h.wsMu.Lock()
 	c := h.ws[id]
+	if c == nil || pluginKey(c.owner) != pluginKey(owner) {
+		h.wsMu.Unlock()
+		return
+	}
 	delete(h.ws, id)
 	h.wsMu.Unlock()
-	if c != nil {
-		c.close()
-	}
+	c.close()
 }
 
 func (h *Host) wsOpen(ctx context.Context, m api.Module, reqPtr, reqLen uint32) int32 {
@@ -156,7 +164,7 @@ func (h *Host) closeWSByOwner(owner string) {
 }
 
 func (h *Host) wsRead(_ context.Context, m api.Module, handle int32, timeoutMS, outPtr, outCap uint32) int32 {
-	c := h.wsGet(handle)
+	c := h.wsGet(m.Name(), handle)
 	if c == nil {
 		return errBadArgs
 	}
@@ -169,7 +177,7 @@ func (h *Host) wsRead(_ context.Context, m api.Module, handle int32, timeoutMS, 
 	data, closed, ok := c.read(timeout)
 	if !ok {
 		if closed {
-			h.wsDrop(handle)
+			h.wsDrop(m.Name(), handle)
 			return errNetwork
 		}
 		return 0
@@ -184,7 +192,7 @@ func (h *Host) wsRead(_ context.Context, m api.Module, handle int32, timeoutMS, 
 }
 
 func (h *Host) wsWrite(_ context.Context, m api.Module, handle int32, ptr, size uint32) int32 {
-	c := h.wsGet(handle)
+	c := h.wsGet(m.Name(), handle)
 	if c == nil {
 		return errBadArgs
 	}
@@ -196,14 +204,14 @@ func (h *Host) wsWrite(_ context.Context, m api.Module, handle int32, ptr, size 
 	defer c.writeMu.Unlock()
 	_ = c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	if err := c.conn.WriteMessage(websocket.TextMessage, data); err != nil {
-		h.wsDrop(handle)
+		h.wsDrop(m.Name(), handle)
 		return errNetwork
 	}
 	return 0
 }
 
-func (h *Host) wsClose(_ context.Context, handle int32) {
-	h.wsDrop(handle)
+func (h *Host) wsClose(_ context.Context, m api.Module, handle int32) {
+	h.wsDrop(m.Name(), handle)
 }
 
 // wsNetDial 在连接层复检解析结果并直连已校验 IP（checkWSURL 只覆盖字面量/首次解析，

@@ -29,10 +29,13 @@ type Asset struct {
 	CreatedAt   time.Time
 }
 
-// ValidateUpload 上传校验：非空、大小、文件名清洗。
+// ValidateUpload 上传校验：非空、大小、文件名清洗、头部字段长度/换行护栏。
 func ValidateUpload(filename, contentType string, size int) error {
 	if strings.TrimSpace(filename) == "" {
 		return kerrors.New(kerrors.CodeInvalidArgument, "filename is required")
+	}
+	if len([]rune(filename)) > 255 {
+		return kerrors.New(kerrors.CodeInvalidArgument, "filename too long (max 255 chars)")
 	}
 	if size <= 0 {
 		return kerrors.New(kerrors.CodeInvalidArgument, "empty file")
@@ -41,8 +44,11 @@ func ValidateUpload(filename, contentType string, size int) error {
 		return kerrors.Wrap(kerrors.CodeInvalidArgument,
 			fmt.Sprintf("file too large: %d > %d", size, MaxSize), nil)
 	}
-	if filepath.Base(filename) != filename {
+	if filepath.Base(filename) != filename || filename == "." || filename == ".." {
 		return kerrors.New(kerrors.CodeInvalidArgument, "invalid filename")
+	}
+	if len(contentType) > 128 || strings.ContainsAny(contentType, "\r\n") {
+		return kerrors.New(kerrors.CodeInvalidArgument, "invalid content type")
 	}
 	return nil
 }

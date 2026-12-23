@@ -161,6 +161,14 @@ func (a *App) TouchKey(ctx context.Context, publicID string) {
 		return
 	}
 	a.touchSeen[publicID] = now
+	// 孤儿 key 回收：已删除/长期不用的 key 记录超过 10 个节流窗口后清掉，防 map 无限增长
+	if len(a.touchSeen) > 4096 {
+		for id, ts := range a.touchSeen {
+			if now.Sub(ts) >= 10*touchThrottle {
+				delete(a.touchSeen, id)
+			}
+		}
+	}
 	a.touchMu.Unlock()
 	if err := a.repo.TouchLastUsed(ctx, publicID, now); err != nil {
 		// 回写失败不影响请求

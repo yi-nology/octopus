@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -20,6 +21,44 @@ func NewIngestRepository(db *gorm.DB) *IngestRepository {
 	return &IngestRepository{baseRepo{db: db}}
 }
 
+// ingestDupErr 区分唯一索引冲突：owner+name（名称冲突）与 token 冲突（跨方言
+// 驱动错误文案都含索引名/列名，统一归类）。
+func ingestDupErr(err error) error {
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "uk_ingest_owner_name") ||
+		(strings.Contains(msg, "ingests.owner_id") && strings.Contains(msg, "ingests.name")) ||
+		strings.Contains(msg, "owner_id, name") {
+		return domain.ErrNameConflict
+	}
+	return domain.ErrTokenConflict
+}
+
+// classifyConflict 兜底归类唯一冲突：SQLite 等驱动的重复键错误不含列名/索引名，
+// 通过点查确认到底撞了 token 还是 (owner_id, name)；查不到时返回 nil 交回文案判断。
+func (r *IngestRepository) classifyConflict(ctx context.Context, ownerID, name, token string, selfID uint64) error {
+	if token != "" {
+		q := r.dbc(ctx).Model(&IngestModel{}).Where("token = ?", token)
+		if selfID > 0 {
+			q = q.Where("id <> ?", selfID)
+		}
+		var n int64
+		if err := q.Count(&n).Error; err == nil && n > 0 {
+			return domain.ErrTokenConflict
+		}
+	}
+	if ownerID != "" && name != "" {
+		q := r.dbc(ctx).Model(&IngestModel{}).Where("owner_id = ? AND name = ?", ownerID, name)
+		if selfID > 0 {
+			q = q.Where("id <> ?", selfID)
+		}
+		var n int64
+		if err := q.Count(&n).Error; err == nil && n > 0 {
+			return domain.ErrNameConflict
+		}
+	}
+	return nil
+}
+
 func (r *IngestRepository) Create(ctx context.Context, i *domain.Ingest) error {
 	cfg, _ := json.Marshal(i.Config)
 	m := IngestModel{
@@ -29,7 +68,10 @@ func (r *IngestRepository) Create(ctx context.Context, i *domain.Ingest) error {
 	}
 	if err := r.dbc(ctx).Create(&m).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return domain.ErrTokenConflict
+			if conflict := r.classifyConflict(ctx, i.OwnerID, i.Name, i.Token, 0); conflict != nil {
+				return conflict
+			}
+			return ingestDupErr(err)
 		}
 		return err
 	}
@@ -49,7 +91,10 @@ func (r *IngestRepository) Update(ctx context.Context, i *domain.Ingest) error {
 	})
 	if res.Error != nil {
 		if errors.Is(res.Error, gorm.ErrDuplicatedKey) {
-			return domain.ErrTokenConflict
+			if conflict := r.classifyConflict(ctx, i.OwnerID, i.Name, i.Token, i.ID); conflict != nil {
+				return conflict
+			}
+			return ingestDupErr(res.Error)
 		}
 		return res.Error
 	}

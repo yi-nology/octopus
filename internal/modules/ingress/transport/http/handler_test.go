@@ -269,3 +269,37 @@ func TestAgentAckEndpoint(t *testing.T) {
 		"/api/v1/ingest/"+created.Data.Token+"/agent/ack", nil)
 	require.Equal(t, 400, resp.Code)
 }
+
+func TestAgentAckTokenValidity(t *testing.T) {
+	h := newHarness(t, 120, 20)
+	type created struct {
+		Data struct {
+			Ingest struct {
+				ID string `json:"id"`
+			} `json:"ingest"`
+			Token string `json:"token"`
+		} `json:"data"`
+	}
+
+	// 非 agent 来源的接入 token 不能读取 agent ack
+	resp := performJSON(t, h.h, "POST", "/api/v1/ingests",
+		`{"name":"am","source":"prometheus","config":{}}`)
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	var prom created
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &prom))
+	resp = performJSON(t, h.h, "GET",
+		"/api/v1/ingest/"+prom.Data.Token+"/agent/ack?session_id=pending", "")
+	require.Equal(t, 404, resp.Code, resp.Body.String())
+
+	// agent 接入端点归档后 token 同样失效
+	resp = performJSON(t, h.h, "POST", "/api/v1/ingests",
+		`{"name":"agent","source":"agent","config":{}}`)
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	var ag created
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &ag))
+	resp = performJSON(t, h.h, "DELETE", "/api/v1/ingests/"+ag.Data.Ingest.ID, "")
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	resp = performJSON(t, h.h, "GET",
+		"/api/v1/ingest/"+ag.Data.Token+"/agent/ack?session_id=pending", "")
+	require.Equal(t, 404, resp.Code, resp.Body.String())
+}
