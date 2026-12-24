@@ -86,6 +86,7 @@ curl -s localhost:8080/api/v1/bots | jq
 | GET/POST | `/api/v1/webhooks` | 出站回调订阅：列表 / 创建（签名密钥仅回显一次） |
 | PATCH/DELETE | `/api/v1/webhooks/{id}` | 更新（可轮换密钥）/ 删除 |
 | POST | `/api/v1/webhooks/{id}/test` | 发送 `send.test` 事件验证连通性 |
+| POST | `/api/v1/webhooks/{id}/rotate-secret` | 轮换签名密钥（新明文仅返回一次） |
 | POST | `/api/v1/media` | 上传附件（multipart `file`，≤5MiB），201 |
 | GET | `/api/v1/media` / `/api/v1/media/{id}` | 列表 / 下载（attachment + nosniff） |
 | DELETE | `/api/v1/media/{id}` | 删除附件 |

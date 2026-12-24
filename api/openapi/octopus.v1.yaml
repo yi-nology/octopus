@@ -1687,6 +1687,32 @@ paths:
         required: true
         schema:
           type: string
+  /webhooks/{id}/rotate-secret:
+    post:
+      summary: Rotate webhook secret
+      tags:
+      - webhooks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: object
+                      properties:
+                        secret:
+                          type: string
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
 components:
   securitySchemes:
     bearerAuth:
