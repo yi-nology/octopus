@@ -244,7 +244,7 @@ func TestIdempotencyReplaysExistingJob(t *testing.T) {
 		ch  uint64
 		key string
 	}]*domain.Job{}}
-	a := newApp(jobs, &fakeAttempts{}, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{}, notifier.NewNoop())
+	a := newApp(jobs, &fakeAttempts{}, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{content: "hi"}, notifier.NewNoop())
 	j1, err := a.Enqueue(context.Background(), EnqueueCommand{
 		OwnerID: "u1", ChannelID: "01JC", TemplateID: "01T", Variables: map[string]any{"v": "first"}, IdempotencyKey: "idem-1",
 	})
@@ -255,6 +255,41 @@ func TestIdempotencyReplaysExistingJob(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, j1.ID, j2.ID, "same key replays the same job, content ignored on replay")
 	require.Len(t, jobs.byIdem, 1, "only one job created")
+}
+
+func TestEnqueueValidatesInputs(t *testing.T) {
+	jobs := &fakeJobs{}
+	a := newApp(jobs, &fakeAttempts{}, &fakeChannels{snap: enabledChannel()},
+		&fakeTemplates{content: "hi"}, notifier.NewNoop())
+	_, err := a.Enqueue(context.Background(), EnqueueCommand{OwnerID: "u1", ChannelID: "", TemplateID: "01JT"})
+	require.Equal(t, kerrors.CodeInvalidArgument, kerrors.CodeOf(err))
+	_, err = a.Enqueue(context.Background(), EnqueueCommand{OwnerID: "u1", ChannelID: "01JC", TemplateID: "01JT",
+		IdempotencyKey: strings.Repeat("k", 129)})
+	require.Equal(t, kerrors.CodeInvalidArgument, kerrors.CodeOf(err))
+	_, err = a.QuickEnqueue(context.Background(), "u1", "01JC", "   ")
+	require.Equal(t, kerrors.CodeInvalidArgument, kerrors.CodeOf(err))
+	_, err = a.QuickEnqueue(context.Background(), "u1", "", "body")
+	require.Equal(t, kerrors.CodeInvalidArgument, kerrors.CodeOf(err))
+
+	// 模板渲染出空白内容同样拒绝入队
+	blank := newApp(jobs, &fakeAttempts{}, &fakeChannels{snap: enabledChannel()},
+		&fakeTemplates{content: "  \n"}, notifier.NewNoop())
+	_, err = blank.Enqueue(context.Background(), EnqueueCommand{OwnerID: "u1", ChannelID: "01JC", TemplateID: "01JT"})
+	require.Equal(t, kerrors.CodeInvalidArgument, kerrors.CodeOf(err))
+}
+
+type panicTerminal struct{}
+
+func (panicTerminal) OnSendTerminal(context.Context, *domain.Job) { panic("hook boom") }
+
+func TestTerminalHookPanicDoesNotBreakDelivery(t *testing.T) {
+	jobs := &fakeJobs{job: processingJob(3)}
+	n := notifier.NewNoop()
+	n.Result = port.Result{StatusCode: 200}
+	a := newApp(jobs, &fakeAttempts{}, &fakeChannels{snap: enabledChannel()}, &fakeTemplates{}, n).
+		WithTerminalHook(panicTerminal{})
+	require.NoError(t, a.ProcessJob(context.Background(), 1))
+	require.True(t, jobs.succeeded)
 }
 
 func TestQuickEnqueueRejectsDisabledChannel(t *testing.T) {

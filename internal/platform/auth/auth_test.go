@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/cloudwego/hertz/pkg/app"
@@ -75,6 +76,30 @@ func TestUnnormalizedPathRejected(t *testing.T) {
 		Middleware(config.AuthConfig{})(nil, c)
 		require.Equal(t, 400, c.Response.StatusCode(), p)
 	}
+}
+
+func TestIdentityHeaderHardening(t *testing.T) {
+	for _, uid := range []string{strings.Repeat("u", 129), "u1\r\nX: y"} {
+		c := app.NewContext(0)
+		c.Request.SetRequestURI("/api/v1/channels")
+		c.Request.Header.Set("X-Auth-User-Id", uid)
+		Middleware(config.AuthConfig{})(nil, c)
+		require.Equal(t, 401, c.Response.StatusCode(), uid)
+	}
+
+	c := app.NewContext(0)
+	c.Request.SetRequestURI("/api/v1/channels")
+	c.Request.Header.Set("X-Auth-User-Id", "  u1  ")
+	c.Request.Header.Set("X-Auth-Username", "al\nice"+strings.Repeat("x", 400))
+	c.Request.Header.Set("X-Auth-Role-Ids", " 1 , ,bad\x00role,"+strings.Repeat("9", 100))
+	Middleware(config.AuthConfig{AdminRoleIDs: []string{"1"}})(nil, c)
+	id := From(c)
+	require.Equal(t, "u1", id.UserID)
+	require.Equal(t, 256, len([]rune(id.Username)))
+	require.NotContains(t, id.Username, "\n")
+	require.Contains(t, id.Roles, "1")
+	require.NotContains(t, id.Roles, "badrole")
+	require.True(t, id.IsAdmin)
 }
 
 func TestRolesTrimmedAndEmptyFiltered(t *testing.T) {

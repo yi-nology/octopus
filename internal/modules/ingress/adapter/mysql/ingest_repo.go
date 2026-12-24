@@ -99,7 +99,17 @@ func (r *IngestRepository) Update(ctx context.Context, i *domain.Ingest) error {
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
-		return domain.ErrNotFound
+		var exists int64
+		cq := r.dbc(ctx).Model(&IngestModel{}).Where("id = ?", i.ID)
+		if i.OwnerID != "" {
+			cq = cq.Where("owner_id = ?", i.OwnerID)
+		}
+		if err := cq.Count(&exists).Error; err != nil {
+			return err
+		}
+		if exists == 0 {
+			return domain.ErrNotFound
+		}
 	}
 	return nil
 }

@@ -113,9 +113,17 @@ func IsSilenced(rule *Rule, vars map[string]string, now time.Time) bool {
 }
 
 // ApplyEnrich 变量增强：命中映射时覆盖 vars[k]。
+// 先快照原值再写入，避免链式映射（a→b、b→c）因 map 遍历顺序随机而结果不稳定。
 func ApplyEnrich(rule *Rule, vars map[string]string) {
+	if len(rule.Enrich) == 0 {
+		return
+	}
+	orig := make(map[string]string, len(rule.Enrich))
+	for k := range rule.Enrich {
+		orig[k] = vars[k]
+	}
 	for k, mapping := range rule.Enrich {
-		if mapped, ok := mapping[vars[k]]; ok {
+		if mapped, ok := mapping[orig[k]]; ok {
 			vars[k] = mapped
 		}
 	}

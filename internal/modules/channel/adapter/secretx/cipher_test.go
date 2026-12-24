@@ -3,6 +3,7 @@ package secretx
 import (
 	"testing"
 
+	oekitsecretx "github.com/oekit/pkg/secretx"
 	"github.com/stretchr/testify/require"
 )
 
@@ -36,6 +37,31 @@ func TestOldKeyDecrypts(t *testing.T) {
 func TestEmptyKeyRejected(t *testing.T) {
 	_, err := NewCipher("", nil)
 	require.Error(t, err)
+}
+
+func TestLongKeysWithSharedPrefixDoNotCollide(t *testing.T) {
+	prefix := "0123456789abcdef0123456789abcdef"
+	a, err := NewCipher(prefix+"-key-a", nil)
+	require.NoError(t, err)
+	b, err := NewCipher(prefix+"-key-b", nil)
+	require.NoError(t, err)
+	ct, v, err := a.Encrypt([]byte("secret"))
+	require.NoError(t, err)
+	_, err = b.Decrypt(ct, v)
+	require.Error(t, err, "distinct long keys must not derive the same 32-byte prefix key")
+}
+
+func TestLegacySealedCiphertextStillDecrypts(t *testing.T) {
+	legacyRing, err := oekitsecretx.NewKeyRing(deriveLegacy("legacy-passphrase"))
+	require.NoError(t, err)
+	ct, err := legacyRing.Seal([]byte("secret"))
+	require.NoError(t, err)
+
+	c, err := NewCipher("legacy-passphrase", nil)
+	require.NoError(t, err)
+	pt, err := c.Decrypt([]byte(ct), "")
+	require.NoError(t, err)
+	require.Equal(t, "secret", string(pt))
 }
 
 // 主钥轮换全链路：旧 key 封的存量在换主钥（old_keys 保留旧 key）后，

@@ -79,4 +79,9 @@ func TestSMTPDialGuardAndHeaderSanitize(t *testing.T) {
 	require.NotContains(t, msg, "\r\nBcc:")
 	require.NotContains(t, msg, "\r\nX-Injected:")
 	require.Contains(t, msg, "\r\n\r\nbody")
+
+	require.Error(t, validateSMTPRequest(wireSMTPRequest{Host: "smtp.example.com:25", From: "a@b", To: []string{"c@d"}}))
+	require.Error(t, validateSMTPRequest(wireSMTPRequest{Host: "smtp.example.com", Port: 70000, From: "a@b", To: []string{"c@d"}}))
+	require.Error(t, validateSMTPRequest(wireSMTPRequest{Host: "smtp.example.com", From: "a@b", To: nil}))
+	require.NoError(t, validateSMTPRequest(wireSMTPRequest{Host: "smtp.example.com", Port: 587, From: "a@b", To: []string{"c@d"}}))
 }

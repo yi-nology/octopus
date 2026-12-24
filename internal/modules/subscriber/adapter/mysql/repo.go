@@ -49,7 +49,14 @@ func (r *PreferenceRepository) Upsert(ctx context.Context, p *domain.Preference)
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
-		return domain.ErrNotFound
+		var exists int64
+		if err := r.db.WithContext(ctx).Model(&PreferenceModel{}).
+			Where("uid = ?", p.UID).Count(&exists).Error; err != nil {
+			return err
+		}
+		if exists == 0 {
+			return domain.ErrNotFound
+		}
 	}
 	return nil
 }

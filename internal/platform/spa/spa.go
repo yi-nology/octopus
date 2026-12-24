@@ -67,6 +67,14 @@ func Handler() app.HandlerFunc {
 				c.Write(data)
 				return
 			}
+			// 缺失的构建产物不能回退 index.html（否则浏览器把 HTML 当 JS/CSS 执行，
+			// 缓存层还会放大问题）；明确 404 纯文本，不占用 API 包络。
+			if strings.HasPrefix(clean, "/assets/") {
+				c.SetContentType("text/plain; charset=utf-8")
+				c.SetStatusCode(404)
+				c.WriteString("asset not found")
+				return
+			}
 		}
 		// history 回退 → index.html
 		data, err := fs.ReadFile(sub, "index.html")

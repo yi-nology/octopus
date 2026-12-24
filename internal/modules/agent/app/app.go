@@ -217,10 +217,22 @@ func (a *App) EscalateTick(ctx context.Context, now time.Time, limit int) (int, 
 	}
 	sent := 0
 	for _, s := range due {
+		notification := s.LastNotification
+		if notification == "" {
+			notification = s.LastMessage
+		}
+		if notification == "" {
+			continue // 无内容可提醒（历史坏数据），跳过而非发空提醒
+		}
 		prefix := fmt.Sprintf("⏰ [提醒 x%d] ", s.EscalatedCount+1)
 		delivered := 0
+		seen := map[string]bool{}
 		for _, ch := range s.EscalateTargets {
-			if err := a.sender.QuickEnqueue(ctx, s.OwnerID, ch, prefix+s.LastNotification); err != nil {
+			if ch == "" || seen[ch] {
+				continue
+			}
+			seen[ch] = true
+			if err := a.sender.QuickEnqueue(ctx, s.OwnerID, ch, prefix+notification); err != nil {
 				logx.Warn("agent reminder enqueue failed", "session", s.PublicID, "channel", ch, "error", err)
 				continue
 			}

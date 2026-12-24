@@ -244,7 +244,15 @@ func (a *App) validateRefs(ctx context.Context, ownerID string, cfg domain.Confi
 func toDTO(ing *domain.Ingest) *IngestDTO {
 	return &IngestDTO{
 		ID: ing.PublicID, Name: ing.Name, Source: ing.Source, Status: string(ing.Status),
-		Endpoint: ing.EndpointPath(), Config: ing.Config,
+		TokenMasked: maskToken(ing.Token), Endpoint: ing.EndpointPath(), Config: ing.Config,
 		CreatedAt: ing.CreatedAt, UpdatedAt: ing.UpdatedAt,
 	}
+}
+
+// maskToken 列表/详情只回显首尾各 4 位；完整 token 仅创建/轮换响应与 endpoint 给出。
+func maskToken(token string) string {
+	if len(token) <= 8 {
+		return "****"
+	}
+	return token[:4] + "…" + token[len(token)-4:]
 }

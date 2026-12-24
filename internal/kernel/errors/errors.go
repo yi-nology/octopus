@@ -23,6 +23,7 @@ const (
 	CodeSendJobNotFound         Code = "send_job_not_found"
 	CodeChannelDisabled         Code = "channel_disabled"
 	CodeIdempotencyConflict     Code = "idempotency_conflict"
+	CodeNotReady                Code = "not_ready"
 )
 
 type Error struct {
@@ -63,6 +64,8 @@ func HTTPStatus(code Code) int {
 		return 409
 	case CodeRateLimited:
 		return 429
+	case CodeNotReady:
+		return 503
 	default:
 		return 500
 	}

@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yi-nology/octopus/internal/kernel/clock"
 	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
@@ -10,6 +12,54 @@ import (
 	"github.com/yi-nology/octopus/internal/modules/subscriber/domain"
 	"github.com/yi-nology/octopus/internal/modules/subscriber/port"
 )
+
+const (
+	maxChannels = 100
+	maxSources  = 50
+	maxListItem = 128
+	maxUIDRunes = 128
+)
+
+// normalizeList trim、去空、去重并校验条目数与长度（控制字符拒绝）。
+func normalizeList(in []string, maxItems int, field string) ([]string, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			continue
+		}
+		if strings.ContainsAny(v, "\r\n\x00") {
+			return nil, kerrors.New(kerrors.CodeInvalidArgument, field+" contains control characters")
+		}
+		if utf8.RuneCountInString(v) > maxListItem {
+			return nil, kerrors.New(kerrors.CodeInvalidArgument, field+" item too long")
+		}
+		if seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+		if len(out) > maxItems {
+			return nil, kerrors.New(kerrors.CodeInvalidArgument, field+" has too many items")
+		}
+	}
+	return out, nil
+}
+
+func normalizeTarget(target string) (string, error) {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return "", kerrors.New(kerrors.CodeInvalidArgument, "uid is required")
+	}
+	if utf8.RuneCountInString(target) > maxUIDRunes || strings.ContainsAny(target, "\r\n\x00") {
+		return "", kerrors.New(kerrors.CodeInvalidArgument, "invalid uid")
+	}
+	return target, nil
+}
 
 // PriorityUrgent 无视免打扰窗口的优先级（与 agent 模块口径一致）。
 const PriorityUrgent = "urgent"
@@ -61,8 +111,17 @@ func (a *App) Upsert(ctx context.Context, cmd UpsertCommand) (*PreferenceDTO, er
 	if !cmd.CallerAdmin {
 		target = cmd.CallerUID
 	}
-	if target == "" {
-		return nil, kerrors.New(kerrors.CodeInvalidArgument, "uid is required")
+	target, err := normalizeTarget(target)
+	if err != nil {
+		return nil, err
+	}
+	channels, err := normalizeList(cmd.Channels, maxChannels, "channels")
+	if err != nil {
+		return nil, err
+	}
+	sources, err := normalizeList(cmd.Sources, maxSources, "sources")
+	if err != nil {
+		return nil, err
 	}
 	if err := validateWindow(cmd.QuietStartMin, cmd.QuietEndMin); err != nil {
 		return nil, err
@@ -73,7 +132,7 @@ func (a *App) Upsert(ctx context.Context, cmd UpsertCommand) (*PreferenceDTO, er
 		return nil, err
 	}
 	pref := &domain.Preference{
-		UID: target, Channels: cmd.Channels, Sources: cmd.Sources,
+		UID: target, Channels: channels, Sources: sources,
 		QuietStartMin: cmd.QuietStartMin, QuietEndMin: cmd.QuietEndMin,
 		Enabled: true, CreatedAt: now, UpdatedAt: now,
 	}
@@ -84,6 +143,64 @@ func (a *App) Upsert(ctx context.Context, cmd UpsertCommand) (*PreferenceDTO, er
 	if cmd.Enabled != nil {
 		pref.Enabled = *cmd.Enabled
 	}
+	if err := a.repo.Upsert(ctx, pref); err != nil {
+		return nil, err
+	}
+	return toDTO(pref), nil
+}
+
+// UpdateCommand PATCH 语义：指针 nil = 保持原值（显式 false/空列表才覆盖）。
+type UpdateCommand struct {
+	CallerUID     string
+	CallerAdmin   bool
+	TargetUID     string
+	Channels      *[]string
+	Sources       *[]string
+	QuietStartMin *int
+	QuietEndMin   *int
+	Enabled       *bool
+}
+
+// Update 局部更新既有偏好：未传字段保持，非 admin 只能改自己（越权统一 404）。
+func (a *App) Update(ctx context.Context, cmd UpdateCommand) (*PreferenceDTO, error) {
+	target, err := normalizeTarget(cmd.TargetUID)
+	if err != nil {
+		return nil, err
+	}
+	if !cmd.CallerAdmin && target != cmd.CallerUID {
+		return nil, domain.ErrNotFound
+	}
+	pref, err := a.repo.GetByUID(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	if cmd.Channels != nil {
+		channels, err := normalizeList(*cmd.Channels, maxChannels, "channels")
+		if err != nil {
+			return nil, err
+		}
+		pref.Channels = channels
+	}
+	if cmd.Sources != nil {
+		sources, err := normalizeList(*cmd.Sources, maxSources, "sources")
+		if err != nil {
+			return nil, err
+		}
+		pref.Sources = sources
+	}
+	if cmd.QuietStartMin != nil {
+		pref.QuietStartMin = *cmd.QuietStartMin
+	}
+	if cmd.QuietEndMin != nil {
+		pref.QuietEndMin = *cmd.QuietEndMin
+	}
+	if cmd.Enabled != nil {
+		pref.Enabled = *cmd.Enabled
+	}
+	if err := validateWindow(pref.QuietStartMin, pref.QuietEndMin); err != nil {
+		return nil, err
+	}
+	pref.UpdatedAt = a.clock.Now()
 	if err := a.repo.Upsert(ctx, pref); err != nil {
 		return nil, err
 	}
@@ -142,8 +259,13 @@ func (a *App) Delete(ctx context.Context, callerUID string, callerAdmin bool, ui
 // Resolve ingress SubscriberResolver：启用 → 来源过滤 → 免打扰（urgent 直通）→ 去重。
 func (a *App) Resolve(ctx context.Context, subscriberUIDs []string, source, priority string, now time.Time) []string {
 	seen := map[string]bool{}
+	seenUID := map[string]bool{}
 	var out []string
 	for _, uid := range subscriberUIDs {
+		if uid == "" || seenUID[uid] {
+			continue
+		}
+		seenUID[uid] = true
 		p, err := a.repo.GetByUID(ctx, uid)
 		if err != nil || !p.Enabled {
 			continue // 未知/停用订阅人静默跳过

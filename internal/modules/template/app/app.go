@@ -80,6 +80,9 @@ func (a *App) UpdateTemplate(ctx context.Context, cmd UpdateTemplateCommand) (*T
 	if err != nil {
 		return nil, err
 	}
+	if tpl.Status == domain.StatusArchived {
+		return nil, kerrors.New(kerrors.CodeInvalidArgument, domain.ErrConfigInvalid.Error())
+	}
 	name := cmd.Name
 	if name == "" {
 		name = tpl.Name
@@ -96,11 +99,20 @@ func (a *App) UpdateTemplate(ctx context.Context, cmd UpdateTemplateCommand) (*T
 	if vars == nil {
 		vars = tpl.Variables
 	}
-	if err := tpl.Update(name, desc, content, vars, a.clock.Now()); err != nil {
-		return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
+	changed := name != tpl.Name || desc != tpl.Description || content != tpl.Content || !equalStrings(vars, tpl.Variables)
+	visChanged := cmd.Visibility != "" && domain.Visibility(cmd.Visibility) != tpl.Visibility
+	if !changed && !visChanged {
+		// 仅回显/无变更请求不得空增 version 与 updated_at（发布开关走 visibility 变更）
+		return toTemplateDTO(tpl), nil
 	}
-	if cmd.Visibility != "" {
-		if err := tpl.SetVisibility(domain.Visibility(cmd.Visibility), a.clock.Now()); err != nil {
+	now := a.clock.Now()
+	if changed {
+		if err := tpl.Update(name, desc, content, vars, now); err != nil {
+			return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
+		}
+	}
+	if visChanged {
+		if err := tpl.SetVisibility(domain.Visibility(cmd.Visibility), now); err != nil {
 			return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
 		}
 	}
@@ -108,6 +120,18 @@ func (a *App) UpdateTemplate(ctx context.Context, cmd UpdateTemplateCommand) (*T
 		return nil, err
 	}
 	return toTemplateDTO(tpl), nil
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *App) GetTemplate(ctx context.Context, ownerID, publicID string) (*TemplateDTO, error) {
@@ -268,6 +292,24 @@ func (w *limitWriter) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
+// maxRangeNestingAll 主树与所有 {{define}} 子模板的最大 range 嵌套深度：
+// 只查主树会被 {{define "x"}}{{range ...}}{{end}}{{end}}{{template "x" .}} 绕过。
+func maxRangeNestingAll(tt *template.Template) int {
+	best := 0
+	if tt.Tree != nil {
+		best = maxRangeNesting(tt.Tree.Root)
+	}
+	for _, sub := range tt.Templates() {
+		if sub.Tree == nil {
+			continue
+		}
+		if d := maxRangeNesting(sub.Tree.Root); d > best {
+			best = d
+		}
+	}
+	return best
+}
+
 // maxRangeNesting 解析树的最大 range 嵌套深度（无 range 返回 0）。
 func maxRangeNesting(node *parse.ListNode) int {
 	if node == nil {
@@ -337,6 +379,14 @@ func checkPreviewValues(v any, depth, nodes *int) error {
 			}
 		}
 		*depth--
+	case map[string]string:
+		if len(t) > maxPreviewValues {
+			return fmt.Errorf("object exceeds %d keys", maxPreviewValues)
+		}
+		*nodes += len(t)
+		if *nodes > maxPreviewNodes {
+			return fmt.Errorf("values too large (max %d nodes)", maxPreviewNodes)
+		}
 	case []any:
 		if len(t) > maxPreviewValues {
 			return fmt.Errorf("array exceeds %d items", maxPreviewValues)
@@ -348,6 +398,14 @@ func checkPreviewValues(v any, depth, nodes *int) error {
 			}
 		}
 		*depth--
+	case []string:
+		if len(t) > maxPreviewValues {
+			return fmt.Errorf("array exceeds %d items", maxPreviewValues)
+		}
+		*nodes += len(t)
+		if *nodes > maxPreviewNodes {
+			return fmt.Errorf("values too large (max %d nodes)", maxPreviewNodes)
+		}
 	}
 	return nil
 }
@@ -360,7 +418,7 @@ func renderContent(content string, vars map[string]any) (string, error) {
 	if err != nil {
 		return "", kerrors.Wrap(kerrors.CodeTemplateRenderFailed, err.Error(), err)
 	}
-	if d := maxRangeNesting(tt.Tree.Root); d > maxRangeDepth {
+	if d := maxRangeNestingAll(tt); d > maxRangeDepth {
 		return "", kerrors.New(kerrors.CodeInvalidArgument,
 			fmt.Sprintf("template range nesting %d exceeds limit %d", d, maxRangeDepth))
 	}

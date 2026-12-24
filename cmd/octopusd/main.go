@@ -25,6 +25,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/yi-nology/octopus/internal/kernel/clock"
+	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
 	"github.com/yi-nology/octopus/internal/kernel/id"
 	agentmysql "github.com/yi-nology/octopus/internal/modules/agent/adapter/mysql"
 	agentworker "github.com/yi-nology/octopus/internal/modules/agent/adapter/worker"
@@ -223,12 +224,12 @@ func main() {
 	})
 	h.GET("/readyz", func(ctx context.Context, c *app.RequestContext) {
 		if len(catalog.List()) == 0 {
-			c.JSON(503, map[string]any{"data": nil, "error": map[string]string{"code": "not_ready", "message": "no bot plugins loaded"}})
+			httpserver.Fail(c, kerrors.New(kerrors.CodeNotReady, "no bot plugins loaded"))
 			return
 		}
 		if err := sqlDB.PingContext(ctx); err != nil {
 			logx.Warn("readiness check failed", logx.ErrKey, err)
-			c.JSON(503, map[string]any{"data": nil, "error": map[string]string{"code": "not_ready", "message": "database unavailable"}})
+			httpserver.Fail(c, kerrors.New(kerrors.CodeNotReady, "database unavailable"))
 			return
 		}
 		httpserver.OK(c, map[string]string{"status": "ready"})

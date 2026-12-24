@@ -74,7 +74,18 @@ func (r *Repository) Update(ctx context.Context, ch *domain.Channel, cred *domai
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
-			return domain.ErrNotFound
+			// MySQL 默认不返回 matched rows：值未变化时 RowsAffected=0，需回查确认存在
+			var exists int64
+			cq := tx.Model(&ChannelModel{}).Where("id = ?", ch.ID)
+			if ch.OwnerID != "" {
+				cq = cq.Where("owner_id = ?", ch.OwnerID)
+			}
+			if err := cq.Count(&exists).Error; err != nil {
+				return err
+			}
+			if exists == 0 {
+				return domain.ErrNotFound
+			}
 		}
 		return tx.Save(&CredentialModel{
 			ChannelID: ch.ID, Ciphertext: nonNilBlob(cred.Ciphertext), KeyVersion: cred.KeyVersion, UpdatedAt: ch.UpdatedAt,

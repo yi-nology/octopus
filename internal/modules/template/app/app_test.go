@@ -78,6 +78,26 @@ func TestCreateAndUpdate(t *testing.T) {
 	require.Equal(t, 2, dto.Version)
 }
 
+// 仅切换 visibility 不得空增 version 与 updated_at。
+func TestVisibilityOnlyUpdateKeepsVersion(t *testing.T) {
+	repo := &fakeRepo{tpl: newTpl()}
+	a := New(repo, id.NewULID(), clock.System{})
+	dto, err := a.UpdateTemplate(context.Background(), UpdateTemplateCommand{
+		OwnerID: "u1", PublicID: "01JT", Visibility: "public",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "public", dto.Visibility)
+	require.Equal(t, 1, dto.Version)
+
+	// 回显同样字段也不空增版本
+	dto, err = a.UpdateTemplate(context.Background(), UpdateTemplateCommand{
+		OwnerID: "u1", PublicID: "01JT", Name: "deploy", Content: "# {{.title}}\n{{.body}}",
+		Variables: []string{"title", "body"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, dto.Version)
+}
+
 // 他人已归档的公开模板不得绕过市场列表（enabled-only）直接按 id 导入。
 func TestImportFromMarketRejectsArchivedOtherOwner(t *testing.T) {
 	repo := &fakeRepo{tpl: &domain.Template{
@@ -108,6 +128,20 @@ func TestPreviewRejectsAmplification(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "range nesting")
 
+	// 通过 {{define}} 子模板嵌套 range 也必须被守卫（只查主树可被绕过）
+	defined := `{{define "x"}}{{range .a}}{{range .a}}{{range .a}}{{range .a}}x{{end}}{{end}}{{end}}{{end}}{{end}}{{template "x" .}}`
+	_, err = a.Preview(ctx, PreviewCommand{Content: defined, Values: map[string]any{"a": []any{1}}})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "range nesting")
+
+	// 浅层 define 子模板仍正常渲染
+	out, err := a.Preview(ctx, PreviewCommand{
+		Content: `{{define "row"}}{{range .}}{{.}}{{end}}{{end}}{{template "row" .a}}`,
+		Values:  map[string]any{"a": []any{"u", "v"}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "uv", out)
+
 	// 数组超 200 → 拒绝
 	huge := make([]any, 201)
 	_, err = a.Preview(ctx, PreviewCommand{Content: "{{.a}}", Values: map[string]any{"a": huge}})
@@ -115,7 +149,7 @@ func TestPreviewRejectsAmplification(t *testing.T) {
 	require.Contains(t, err.Error(), "array exceeds")
 
 	// 正常预览不受影响（2 层 range）
-	out, err := a.Preview(ctx, PreviewCommand{
+	out, err = a.Preview(ctx, PreviewCommand{
 		Content: `{{range .a}}{{range .b}}{{.}}-{{end}}{{end}}`,
 		Values:  map[string]any{"a": []any{map[string]any{"b": []any{"ok1", "ok2"}}}},
 	})

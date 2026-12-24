@@ -4,11 +4,39 @@ import (
 	"context"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/cloudwego/hertz/pkg/app"
 
 	"github.com/yi-nology/octopus/internal/platform/config"
 )
+
+const (
+	maxUserIDRunes   = 128
+	maxUsernameRunes = 256
+	maxRoles         = 64
+	maxRoleRunes     = 64
+)
+
+// cleanText 去首尾空白、剔除控制字符并按 rune 截断（网关头防御性归一化）。
+func cleanText(raw string, maxRunes int) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	out := b.String()
+	if runes := []rune(out); len(runes) > maxRunes {
+		out = string(runes[:maxRunes])
+	}
+	return out
+}
 
 type Identity struct {
 	UserID   string
@@ -52,10 +80,11 @@ func Middleware(cfg config.AuthConfig) app.HandlerFunc {
 			c.Next(ctx)
 			return
 		}
-		uid := string(c.Request.Header.Peek("X-Auth-User-Id"))
-		if uid == "" {
-			uid = cfg.DevUserID
+		rawUID := string(c.Request.Header.Peek("X-Auth-User-Id"))
+		if rawUID == "" {
+			rawUID = cfg.DevUserID
 		}
+		uid := strings.TrimSpace(rawUID)
 		if uid == "" {
 			reqID, _ := c.Get("request_id")
 			c.AbortWithStatusJSON(401, map[string]any{
@@ -65,21 +94,34 @@ func Middleware(cfg config.AuthConfig) app.HandlerFunc {
 			})
 			return
 		}
+		if utf8.RuneCountInString(uid) > maxUserIDRunes || strings.ContainsAny(uid, "\r\n\x00") {
+			reqID, _ := c.Get("request_id")
+			c.AbortWithStatusJSON(401, map[string]any{
+				"data":       nil,
+				"error":      map[string]string{"code": "unauthenticated", "message": "invalid identity"},
+				"request_id": reqID,
+			})
+			return
+		}
 		var roles []string
 		isAdmin := false
 		for _, r := range strings.Split(string(c.Request.Header.Peek("X-Auth-Role-Ids")), ",") {
 			r = strings.TrimSpace(r)
-			if r == "" {
+			if r == "" || strings.ContainsAny(r, "\r\n\x00") {
 				continue
 			}
+			r = cleanText(r, maxRoleRunes)
 			roles = append(roles, r)
 			if admins[r] {
 				isAdmin = true
 			}
+			if len(roles) >= maxRoles {
+				break
+			}
 		}
 		c.Set(identityKey, Identity{
 			UserID:   uid,
-			Username: string(c.Request.Header.Peek("X-Auth-Username")),
+			Username: cleanText(string(c.Request.Header.Peek("X-Auth-Username")), maxUsernameRunes),
 			Roles:    roles,
 			IsAdmin:  isAdmin,
 		})
@@ -100,5 +142,9 @@ func From(c *app.RequestContext) Identity {
 	if !ok {
 		return Identity{}
 	}
-	return v.(Identity)
+	id, ok := v.(Identity)
+	if !ok {
+		return Identity{}
+	}
+	return id
 }

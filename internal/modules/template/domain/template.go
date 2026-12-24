@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -49,7 +51,39 @@ const (
 	maxNameRunes        = 128
 	maxDescriptionRunes = 512
 	maxContentBytes     = 64 << 10
+	maxVariables        = 100
+	maxVarNameRunes     = 64
 )
+
+var varNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// normalizeVariables 变量名去空白/去重并校验 Go template 标识符形态。
+// 非法变量名会在渲染期变成难以定位的解析错误，保存期直接拒绝。
+func normalizeVariables(vars []string) ([]string, error) {
+	if len(vars) == 0 {
+		return vars, nil
+	}
+	seen := make(map[string]bool, len(vars))
+	out := make([]string, 0, len(vars))
+	for _, raw := range vars {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			continue
+		}
+		if utf8.RuneCountInString(v) > maxVarNameRunes || !varNameRE.MatchString(v) {
+			return nil, ErrConfigInvalid
+		}
+		if seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+		if len(out) > maxVariables {
+			return nil, ErrConfigInvalid
+		}
+	}
+	return out, nil
+}
 
 func validateTemplateFields(name, description, content string) error {
 	if name == "" || content == "" {
@@ -64,7 +98,12 @@ func validateTemplateFields(name, description, content string) error {
 }
 
 func NewTemplate(publicID, ownerID, name, description, content string, variables []string, now time.Time) (*Template, error) {
+	name = strings.TrimSpace(name)
 	if err := validateTemplateFields(name, description, content); err != nil {
+		return nil, err
+	}
+	variables, err := normalizeVariables(variables)
+	if err != nil {
 		return nil, err
 	}
 	return &Template{
@@ -92,7 +131,12 @@ func (t *Template) Update(name, description, content string, variables []string,
 	if t.Status == StatusArchived {
 		return ErrConfigInvalid
 	}
+	name = strings.TrimSpace(name)
 	if err := validateTemplateFields(name, description, content); err != nil {
+		return err
+	}
+	variables, err := normalizeVariables(variables)
+	if err != nil {
 		return err
 	}
 	t.Name = name

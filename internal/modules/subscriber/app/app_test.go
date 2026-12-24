@@ -130,6 +130,54 @@ func TestResolveMatrix(t *testing.T) {
 	require.Empty(t, got)
 }
 
+func TestUpdatePatchSemanticsAndScope(t *testing.T) {
+	repo := newFakeRepo()
+	a := newApp(repo)
+	_, err := a.Upsert(context.Background(), UpsertCommand{
+		CallerUID: "u1", Channels: []string{" c1 ", "c1", "c2"}, Sources: []string{"agent"},
+		QuietStartMin: 60, QuietEndMin: 120,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"c1", "c2"}, repo.byUID["u1"].Channels)
+
+	// 非 admin 更新他人偏好 → 404，不改动
+	ch := []string{"evil"}
+	_, err = a.Update(context.Background(), UpdateCommand{
+		CallerUID: "u2", TargetUID: "u1", Channels: &ch,
+	})
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	require.Equal(t, []string{"c1", "c2"}, repo.byUID["u1"].Channels)
+
+	// 只改 enabled：其余字段保持
+	off := false
+	dto, err := a.Update(context.Background(), UpdateCommand{
+		CallerUID: "u1", TargetUID: "u1", Enabled: &off,
+	})
+	require.NoError(t, err)
+	require.False(t, dto.Enabled)
+	require.Equal(t, []string{"c1", "c2"}, dto.Channels)
+	require.Equal(t, 60, dto.QuietStartMin)
+	require.Equal(t, 120, dto.QuietEndMin)
+
+	// 非法窗口/控制字符拒绝
+	bad := 2000
+	_, err = a.Update(context.Background(), UpdateCommand{CallerUID: "u1", TargetUID: "u1", QuietEndMin: &bad})
+	require.Error(t, err)
+	ctrl := []string{"a\r\nb"}
+	_, err = a.Update(context.Background(), UpdateCommand{CallerUID: "u1", TargetUID: "u1", Channels: &ctrl})
+	require.Error(t, err)
+}
+
+func TestResolveDedupesInputUIDs(t *testing.T) {
+	repo := newFakeRepo()
+	a := newApp(repo)
+	require.NoError(t, repo.Upsert(context.Background(), &domain.Preference{
+		UID: "alice", Channels: []string{"C1"}, Enabled: true,
+	}))
+	got := a.Resolve(context.Background(), []string{"alice", "alice", ""}, "agent", "info", time.Now())
+	require.Equal(t, []string{"C1"}, got)
+}
+
 // 时区口径：quiet 窗口是墙钟分钟（前端 HH:MM），按配置时区而非 UTC 解释。
 // 北京 22:00 = UTC 14:00；UTC 口径下同一瞬间 14:00 不在 [22:00,08:00) 内。
 func TestResolveQuietWindowUsesConfiguredTimezone(t *testing.T) {

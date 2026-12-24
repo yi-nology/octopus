@@ -5,6 +5,7 @@ server:
   addr: ":8080"
   read_timeout_sec: 30
   write_timeout_sec: 30
+  max_request_body_mb: 8
 
 database:
   driver: sqlite

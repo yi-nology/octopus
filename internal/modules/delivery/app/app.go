@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/oekit/logx"
 
 	"github.com/yi-nology/octopus/internal/kernel/pagination"
 
@@ -61,6 +64,31 @@ type App struct {
 	media     port.MediaResolver
 }
 
+const (
+	maxPayloadContentBytes = 2 << 20 // 模板渲染输出上限 1MiB；留足包装余量
+	maxIdempotencyKeyRunes = 128
+)
+
+var log = logx.Delegating("delivery")
+
+func validateContent(content string) error {
+	if strings.TrimSpace(content) == "" {
+		return kerrors.New(kerrors.CodeInvalidArgument, "content is required")
+	}
+	if len(content) > maxPayloadContentBytes {
+		return kerrors.New(kerrors.CodeInvalidArgument, "content too large")
+	}
+	return nil
+}
+
+func normalizeIdempotencyKey(key string) (string, error) {
+	key = strings.TrimSpace(key)
+	if utf8.RuneCountInString(key) > maxIdempotencyKeyRunes || strings.ContainsAny(key, "\r\n\x00") {
+		return "", kerrors.New(kerrors.CodeInvalidArgument, "invalid idempotency key")
+	}
+	return key, nil
+}
+
 // WithMediaResolver 挂附件读取（media app；nil = 不支持 media_id）。
 func (a *App) WithMediaResolver(r port.MediaResolver) *App {
 	a.media = r
@@ -87,11 +115,16 @@ func (a *App) WithTerminalHook(h port.TerminalHook) *App {
 	return a
 }
 
-// notifyTerminal 终态通知：hook 内部自行吞错，此处仅防 nil。
+// notifyTerminal 终态通知：hook 异常/panic 不得影响投递结果或打崩 worker。
 func (a *App) notifyTerminal(ctx context.Context, j *domain.Job) {
 	if a.terminal == nil {
 		return
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error("terminal hook panic recovered", "job", j.PublicID, "panic", r)
+		}
+	}()
 	a.terminal.OnSendTerminal(ctx, j)
 }
 
@@ -105,6 +138,14 @@ func New(jobs port.JobRepository, attempts port.AttemptRepository, channels chan
 }
 
 func (a *App) Enqueue(ctx context.Context, cmd EnqueueCommand) (*JobDTO, error) {
+	if strings.TrimSpace(cmd.ChannelID) == "" || strings.TrimSpace(cmd.TemplateID) == "" {
+		return nil, kerrors.New(kerrors.CodeInvalidArgument, "channel_id and template_id are required")
+	}
+	idemKey, err := normalizeIdempotencyKey(cmd.IdempotencyKey)
+	if err != nil {
+		return nil, err
+	}
+	cmd.IdempotencyKey = idemKey
 	ch, err := a.channels.GetSnapshot(ctx, cmd.OwnerID, cmd.ChannelID)
 	if err != nil {
 		return nil, err
@@ -114,6 +155,9 @@ func (a *App) Enqueue(ctx context.Context, cmd EnqueueCommand) (*JobDTO, error) 
 	}
 	content, err := a.templates.RenderByID(ctx, cmd.OwnerID, cmd.TemplateID, cmd.Variables)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateContent(content); err != nil {
 		return nil, err
 	}
 	meta, err := a.mediaMeta(ctx, cmd.OwnerID, cmd.MediaID)
@@ -148,6 +192,12 @@ func (a *App) QuickEnqueueMedia(ctx context.Context, ownerID, channelPublicID, c
 }
 
 func (a *App) quickEnqueue(ctx context.Context, ownerID, channelPublicID, content, mediaID string) (*JobDTO, error) {
+	if strings.TrimSpace(channelPublicID) == "" {
+		return nil, kerrors.New(kerrors.CodeInvalidArgument, "channel_id is required")
+	}
+	if err := validateContent(content); err != nil {
+		return nil, err
+	}
 	ch, err := a.channels.GetSnapshot(ctx, ownerID, channelPublicID)
 	if err != nil {
 		return nil, err
@@ -202,8 +252,10 @@ func (a *App) ProcessJob(ctx context.Context, id uint64) error {
 		code, msg, retryable = classify(sendErr, res)
 	}
 	httpStatus := res.StatusCode
-	_ = a.attempts.CreateAttempt(ctx, domain.NewAttempt(j.ID, attemptNo(j), status, httpStatus, durationMS,
-		truncate(res.Body, 2048), code, msg, start, finish))
+	if aerr := a.attempts.CreateAttempt(ctx, domain.NewAttempt(j.ID, attemptNo(j), status, httpStatus, durationMS,
+		truncate(res.Body, 2048), code, msg, start, finish)); aerr != nil {
+		log.Warn("delivery attempt record failed", "job", j.PublicID, "error", aerr)
+	}
 
 	if ok {
 		if err := a.jobs.MarkSucceeded(ctx, j.ID, finish); err != nil {
@@ -259,8 +311,10 @@ func (a *App) Get(ctx context.Context, ownerID, publicID string) (*JobDetailDTO,
 
 func (a *App) fail(ctx context.Context, j *domain.Job, code, msg string) error {
 	now := a.clock.Now()
-	_ = a.attempts.CreateAttempt(ctx, domain.NewAttempt(j.ID, attemptNo(j), domain.AttemptFailed, 0, 0,
-		"", code, msg, now, now))
+	if aerr := a.attempts.CreateAttempt(ctx, domain.NewAttempt(j.ID, attemptNo(j), domain.AttemptFailed, 0, 0,
+		"", code, msg, now, now)); aerr != nil {
+		log.Warn("delivery attempt record failed", "job", j.PublicID, "error", aerr)
+	}
 	if err := a.jobs.MarkFailed(ctx, j.ID, now, code, msg); err != nil {
 		return err
 	}

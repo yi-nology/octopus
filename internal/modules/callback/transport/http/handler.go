@@ -27,6 +27,7 @@ func (h *Handler) Register(r *server.Hertz) {
 	r.PATCH("/api/v1/webhooks/:id", h.update)
 	r.DELETE("/api/v1/webhooks/:id", h.delete)
 	r.POST("/api/v1/webhooks/:id/test", h.test)
+	r.POST("/api/v1/webhooks/:id/rotate-secret", h.rotateSecret)
 }
 
 func ownerID(id auth.Identity) string {
@@ -125,4 +126,14 @@ func (h *Handler) test(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	httpserver.OK(c, map[string]any{"upstream_status": status, "ok": status >= 200 && status < 300})
+}
+
+func (h *Handler) rotateSecret(ctx context.Context, c *app.RequestContext) {
+	id := auth.From(c)
+	secret, err := h.app.RotateSecret(ctx, ownerID(id), c.Param("id"))
+	if err != nil {
+		httpserver.Fail(c, err)
+		return
+	}
+	httpserver.OK(c, map[string]string{"secret": secret})
 }

@@ -5,9 +5,14 @@ type Page struct {
 	Size int
 }
 
+const maxPage = 1_000_000
+
 func New(page, size int) Page {
 	if page < 1 {
 		page = 1
+	}
+	if page > maxPage {
+		page = maxPage // 防 (page-1)*size 溢出为负 offset
 	}
 	if size < 1 {
 		size = 20

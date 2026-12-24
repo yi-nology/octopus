@@ -108,7 +108,8 @@ func (h *Host) doHTTP(ctx context.Context, req wireHTTPRequest, caps networkCaps
 	client := &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{
-			Proxy: nil,
+			Proxy:             nil,
+			DisableKeepAlives: true, // 单次 guest 调用生命周期短，禁复用避免 idle 连接泄漏
 			// 连接层复检解析结果并直连已校验 IP：checkURL 只看首次解析，
 			// 缺这层会被 DNS rebinding（首查公网、拨号时解析到内网）绕过。
 			DialContext: wsNetDial(req.AllowLoopback, caps),
@@ -120,6 +121,7 @@ func (h *Host) doHTTP(ctx context.Context, req wireHTTPRequest, caps networkCaps
 			return checkURL(ctx, r.URL.String(), req.AllowLoopback, caps)
 		},
 	}
+	defer client.CloseIdleConnections()
 	resp, err := client.Do(hreq)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded || isTimeout(err) {

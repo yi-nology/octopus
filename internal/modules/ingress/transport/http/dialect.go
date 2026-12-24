@@ -131,6 +131,7 @@ func translateNtfy(c *app.RequestContext) (domain.Event, error) {
 	if title == "" {
 		title = firstLineOf(message)
 	}
+	title = truncateTitle(title)
 	// Actions：渲染进正文（纯文本通道可点/可复制），同时整段 JSON 透进 vars 供模板使用
 	varsActions := ""
 	if len(actions) > 0 {
@@ -268,6 +269,7 @@ func translateSlack(c *app.RequestContext) (domain.Event, error) {
 	if title == "" {
 		title = "Slack"
 	}
+	title = truncateTitle(title)
 	labels := map[string]string{}
 	vars := map[string]string{
 		"title": title, "message": p.Text,
@@ -359,6 +361,14 @@ func firstLineOf(s string) string {
 	return strings.TrimSpace(s)
 }
 
+// truncateTitle 方言标题统一按 rune 截断到 200（与 generic 同口径，防超长标题写库/展示爆版）。
+func truncateTitle(s string) string {
+	if runes := []rune(s); len(runes) > 200 {
+		return string(runes[:200])
+	}
+	return s
+}
+
 // ---- 国产三件套入站方言（载荷形状与其出站 webhook 完全一致，工具零改造） ----
 
 func (h *Handler) ingestDingtalk(ctx context.Context, c *app.RequestContext) {
@@ -429,6 +439,7 @@ func translateRobot(c *app.RequestContext, source string) (domain.Event, error) 
 	if title == "" {
 		title = source
 	}
+	title = truncateTitle(title)
 
 	labels := map[string]string{"robot": source}
 	if msgType != "" {

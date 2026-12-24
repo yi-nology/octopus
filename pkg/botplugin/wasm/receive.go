@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -170,7 +171,7 @@ func (h *Host) receiveLoop(ctx context.Context, p *plugin, inst *instance, insta
 		}
 		receiveCalls.WithLabelValues(p.manifest.Name, "success").Inc()
 		receiveMessages.Add(float64(len(msgs)))
-		safeHandle(ctx, p.manifest.Name, handler, msgs)
+		safeHandle(h.opts.Log, ctx, p.manifest.Name, handler, msgs)
 	}
 }
 
@@ -201,12 +202,15 @@ func (h *Host) receiveOnce(ctx context.Context, mod api.Module, cfg map[string]a
 	return resp.Messages, nil, false
 }
 
-func safeHandle(ctx context.Context, bot string, handler func(context.Context, []botplugin.InboundMessage),
+func safeHandle(log *slog.Logger, ctx context.Context, bot string, handler func(context.Context, []botplugin.InboundMessage),
 	msgs []botplugin.InboundMessage,
 ) {
 	defer func() {
 		if r := recover(); r != nil {
 			receiveCalls.WithLabelValues(bot, "panic").Inc()
+			if log != nil {
+				log.Warn("bot receive handler panic recovered", "bot", bot, "panic", r)
+			}
 		}
 	}()
 	handler(ctx, msgs)

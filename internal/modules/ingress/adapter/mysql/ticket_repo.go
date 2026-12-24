@@ -165,7 +165,9 @@ func (r *TicketRepository) EscalateDue(ctx context.Context, before time.Time, no
 }
 
 func (r *TicketRepository) MarkEscalated(ctx context.Context, id uint64, now time.Time) error {
-	return r.dbc(ctx).Model(&TicketModel{}).Where("id = ?", id).
+	// 条件更新：只对仍在 firing 且未达上限的工单累计升级次数
+	return r.dbc(ctx).Model(&TicketModel{}).
+		Where("id = ? AND status = ? AND escalated_count < escalate_max", id, string(domain.StatusFiring)).
 		Updates(map[string]any{
 			"escalated_count":   gorm.Expr("escalated_count + 1"),
 			"last_escalated_at": now, "updated_at": now,

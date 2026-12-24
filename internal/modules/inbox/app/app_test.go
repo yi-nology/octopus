@@ -243,10 +243,23 @@ func TestRecordTruncatesLongTitleAndPriority(t *testing.T) {
 	k := newKit()
 	ev := ingressdomain.Event{Source: "generic", Title: strings.Repeat("标", 300), Severity: "critical"}
 	ev.Vars = map[string]string{"priority": strings.Repeat("p", 30)}
-	k.app.Record(context.Background(), "u1", ev, "body", time.Now().UTC())
+	k.app.Record(context.Background(), "u1", ev, strings.Repeat("内", maxInboxContentRunes+100), time.Now().UTC())
 	require.Len(t, k.items.items, 1)
 	require.Equal(t, 256, len([]rune(k.items.items[0].Title)))
-	require.Equal(t, 16, len(k.items.items[0].Priority))
+	require.Equal(t, 16, len([]rune(k.items.items[0].Priority)))
+	require.Equal(t, maxInboxContentRunes, len([]rune(k.items.items[0].Content)))
+}
+
+func TestDigestValidationBounds(t *testing.T) {
+	k := newKit()
+	_, err := k.app.CreateDigest(context.Background(), UpsertDigestCommand{
+		OwnerID: "u1", Name: strings.Repeat("n", 129), ChannelID: "01JC", WindowHours: 1,
+	})
+	require.Error(t, err)
+	_, err = k.app.CreateDigest(context.Background(), UpsertDigestCommand{
+		OwnerID: "u1", Name: "d", ChannelID: "01JC", WindowHours: maxDigestWindowHours + 1,
+	})
+	require.Error(t, err)
 }
 
 func TestDigestDisabledNotDue(t *testing.T) {

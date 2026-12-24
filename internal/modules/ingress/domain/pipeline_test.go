@@ -97,6 +97,18 @@ func TestApplyEnrich(t *testing.T) {
 	vars2 := map[string]string{"env": "unknown"}
 	ApplyEnrich(&rule, vars2)
 	require.Equal(t, "unknown", vars2["env"])
+
+	// 链式映射必须按原值快照求值（不受 map 遍历顺序影响）
+	chain := Rule{Enrich: map[string]map[string]string{
+		"env": {"a": "b"},
+		"b":   {"b": "c"},
+	}}
+	for i := 0; i < 20; i++ {
+		v := map[string]string{"env": "a", "b": "b"}
+		ApplyEnrich(&chain, v)
+		require.Equal(t, "b", v["env"])
+		require.Equal(t, "c", v["b"])
+	}
 }
 
 func TestDedupFingerprintStable(t *testing.T) {

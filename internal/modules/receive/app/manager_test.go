@@ -42,9 +42,13 @@ func (f *fakeHost) StartReceive(_ context.Context, bot, instanceKey string, cfg 
 
 type fakeSource struct {
 	chans map[string][]port.Channel
+	errs  map[string]error
 }
 
 func (f *fakeSource) ListReceiveChannels(_ context.Context, typ string) ([]port.Channel, error) {
+	if err := f.errs[typ]; err != nil {
+		return nil, err
+	}
 	return f.chans[typ], nil
 }
 
@@ -86,6 +90,30 @@ func TestManagerReconcileStartRestartStop(t *testing.T) {
 	m.reconcile(ctx)
 	require.Equal(t, 0, m.Running())
 	require.Len(t, host.stopped, 2)
+}
+
+// 通道源瞬态错误不得把存量收消息循环当作"通道下线"停掉。
+func TestManagerKeepsLoopsOnTransientListError(t *testing.T) {
+	host := &fakeHost{manifests: []botplugin.Manifest{receiveManifest("telegram")}}
+	src := &fakeSource{chans: map[string][]port.Channel{
+		"telegram": {{PublicID: "ch1", OwnerID: "u1", Type: "telegram", Version: "v1"}},
+	}}
+	m := NewManager(host, src, nopHandler{}, ManagerOptions{Interval: time.Hour})
+	ctx := context.Background()
+
+	m.reconcile(ctx)
+	require.Equal(t, 1, m.Running())
+
+	src.errs = map[string]error{"telegram": context.DeadlineExceeded}
+	m.reconcile(ctx)
+	require.Equal(t, 1, m.Running(), "loop must survive transient list failure")
+	require.Empty(t, host.stopped)
+
+	src.errs = nil
+	src.chans["telegram"] = []port.Channel{{PublicID: "ch1", OwnerID: "u1", Type: "telegram", Version: "v2"}}
+	m.reconcile(ctx)
+	require.Equal(t, 1, m.Running())
+	require.Len(t, host.stopped, 1, "config change after recovery restarts loop once")
 }
 
 func TestManagerRunStopsOnCancel(t *testing.T) {

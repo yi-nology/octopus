@@ -10,6 +10,7 @@ import (
 
 	"github.com/yi-nology/octopus/internal/kernel/clock"
 	"github.com/yi-nology/octopus/internal/kernel/id"
+	"github.com/yi-nology/octopus/internal/kernel/pagination"
 	"github.com/yi-nology/octopus/internal/modules/channel/domain"
 	"github.com/yi-nology/octopus/internal/modules/channel/port"
 	"github.com/yi-nology/octopus/pkg/botplugin"
@@ -134,6 +135,41 @@ func TestSnapshotAndTestChannel(t *testing.T) {
 	require.Equal(t, "s3", snap.Secret["secret"])
 	require.Equal(t, "https://x", snap.Config["url"])
 	require.NoError(t, a.TestChannel(context.Background(), "u1", "01J"))
+}
+
+// 可选密钥从未配置时，客户端照列表掩码回传 ****** 不得把 nil 塞进校验器。
+func TestUpdateMaskedOptionalSecretAbsentIsIgnored(t *testing.T) {
+	repo := &fakeRepo{
+		ch: &domain.Channel{
+			ID: 1, PublicID: "01J", OwnerID: "u1", Name: "ch", Type: "webhook",
+			Status: domain.StatusEnabled, Config: map[string]any{"url": "https://x"},
+		},
+		cred: &domain.Credential{Ciphertext: []byte(`enc:{}`), KeyVersion: "v1"},
+	}
+	a := newApp(repo)
+	dto, err := a.UpdateChannel(context.Background(), UpdateChannelCommand{
+		OwnerID: "u1", PublicID: "01J", Name: "ch2",
+		Config: map[string]any{"url": "https://y", "secret": "******"},
+	})
+	require.NoError(t, err)
+	require.NotContains(t, dto.Config, "secret")
+	require.Equal(t, "https://y", repo.ch.Config["url"])
+}
+
+// 已下架插件类型的存量通道不得从列表消失（total 与 items 一致）。
+func TestListChannelsKeepsUnknownType(t *testing.T) {
+	repo := &fakeRepo{
+		ch: &domain.Channel{
+			ID: 1, PublicID: "01J", OwnerID: "u1", Name: "legacy", Type: "removed_bot",
+			Status: domain.StatusEnabled, Config: map[string]any{"url": "https://x"},
+		},
+	}
+	a := newApp(repo)
+	res, err := a.ListChannels(context.Background(), "u1", false, "", "", pagination.New(1, 20))
+	require.NoError(t, err)
+	require.Equal(t, int64(1), res.Pagination.Total)
+	require.Len(t, res.Items, 1)
+	require.Equal(t, "legacy", res.Items[0].Name)
 }
 
 func TestUnknownTypeRejected(t *testing.T) {

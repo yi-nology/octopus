@@ -22,6 +22,8 @@ func TestNoRouteAPIEnvelope(t *testing.T) {
 	require.Contains(t, resp.Body.String(), `"request_id"`)
 
 	resp = ut.PerformRequest(h.Engine, "GET", "/assets/missing.js", nil)
+	require.Equal(t, 404, resp.Code, "missing hashed asset must not fall back to index.html")
 	require.NotContains(t, resp.Body.String(), `"code":"not_found"`,
 		"static path must not use the API envelope")
+	require.NotContains(t, resp.Body.String(), "<html")
 }

@@ -293,3 +293,42 @@ func TestSanitizeURLStripsCredentials(t *testing.T) {
 	require.Equal(t, "https://hooks.example.com/hook", sanitizeURL("https://hooks.example.com/hook"))
 	require.Equal(t, "(invalid url)", sanitizeURL("http://%zz"))
 }
+
+func TestRotateSecretReturnsUsableNewSecret(t *testing.T) {
+	a := newApp(t)
+	ctx := context.Background()
+	dto, oldRaw, err := a.Create(ctx, CreateCommand{
+		OwnerID: "u1", URL: "https://ci.example.com/hook", OnSuccess: true,
+	})
+	require.NoError(t, err)
+	newRaw, err := a.RotateSecret(ctx, "u1", dto.ID)
+	require.NoError(t, err)
+	require.NotEqual(t, oldRaw, newRaw)
+	require.True(t, strings.HasPrefix(newRaw, "whsec_"))
+
+	w, err := a.repo.GetByPublicID(ctx, "u1", dto.ID)
+	require.NoError(t, err)
+	got, err := a.decryptSecret(w)
+	require.NoError(t, err)
+	require.Equal(t, newRaw, got)
+
+	_, err = a.RotateSecret(ctx, "u2", dto.ID)
+	require.Error(t, err, "foreign owner cannot rotate")
+}
+
+func TestValidateConfigAndSecretRejectsInjection(t *testing.T) {
+	require.Error(t, domain.ValidateConfig("https://x\r\nEvil: 1", true, false))
+	require.Error(t, domain.ValidateConfig("https://"+strings.Repeat("a", 2050), true, false))
+	require.Error(t, domain.ValidateSecret("s\r\nX: 1"))
+	require.Error(t, domain.ValidateSecret(strings.Repeat("s", 513)))
+	require.NoError(t, domain.ValidateConfig("  https://ci.example.com/hook  ", true, false))
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	now := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	require.Equal(t, 5*time.Second, parseRetryAfter("5", now))
+	require.Equal(t, 30*time.Second, parseRetryAfter("999", now))
+	require.Equal(t, 10*time.Second, parseRetryAfter(now.Add(10*time.Second).Format(http.TimeFormat), now))
+	require.Equal(t, time.Duration(0), parseRetryAfter("0", now))
+	require.Equal(t, time.Duration(0), parseRetryAfter("garbage", now))
+}

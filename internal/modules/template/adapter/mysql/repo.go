@@ -63,7 +63,17 @@ func (r *Repository) Update(ctx context.Context, t *domain.Template) error {
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
-		return domain.ErrNotFound
+		var exists int64
+		cq := r.dbc(ctx).Model(&TemplateModel{}).Where("id = ?", t.ID)
+		if t.OwnerID != "" {
+			cq = cq.Where("owner_id = ?", t.OwnerID)
+		}
+		if err := cq.Count(&exists).Error; err != nil {
+			return err
+		}
+		if exists == 0 {
+			return domain.ErrNotFound
+		}
 	}
 	return nil
 }

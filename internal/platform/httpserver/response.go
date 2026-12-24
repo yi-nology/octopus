@@ -59,7 +59,9 @@ func Fail(c *app.RequestContext, err error) {
 
 func requestID(c *app.RequestContext) string {
 	if v, ok := c.Get("request_id"); ok {
-		return v.(string)
+		if s, ok := v.(string); ok {
+			return s
+		}
 	}
 	return ""
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/yi-nology/octopus/internal/modules/delivery/adapter/notifier"
 	deliveryapp "github.com/yi-nology/octopus/internal/modules/delivery/app"
 	"github.com/yi-nology/octopus/internal/modules/delivery/domain"
+	"github.com/yi-nology/octopus/internal/modules/delivery/port"
 	"github.com/yi-nology/octopus/internal/platform/config"
 	"github.com/yi-nology/octopus/internal/platform/database"
 	"github.com/yi-nology/octopus/internal/testkit"
@@ -39,6 +40,40 @@ func (fakeTemplates) RenderByID(context.Context, string, string, map[string]any)
 }
 func (fakeTemplates) RenderText(_ context.Context, content string, _ map[string]any) (string, error) {
 	return content, nil
+}
+
+type panicOnceNotifier struct {
+	calls int
+}
+
+func (p *panicOnceNotifier) Send(context.Context, string, map[string]any, port.Message) (port.Result, error) {
+	p.calls++
+	if p.calls == 1 {
+		panic("boom")
+	}
+	return port.Result{StatusCode: 200}, nil
+}
+
+// 单个 job 的 panic 不得打崩 worker：后续 job 仍需继续投递。
+func TestTickRecoversJobPanicAndContinues(t *testing.T) {
+	db := testkit.NewSQLite(t)
+	require.NoError(t, database.Migrate(db, mysql.Migrations()))
+	repo := mysql.NewRepository(db)
+	n := &panicOnceNotifier{}
+	a := deliveryapp.New(repo, repo, fakeChannels{}, fakeTemplates{}, n, id.NewULID(), clock.System{},
+		domain.RetryPolicy{MaxAttempts: 3, Base: time.Second, Max: time.Minute})
+	w := New(a, repo, config.OutboxConfig{Interval: time.Hour, BatchSize: 10, StaleAfter: time.Minute}, clock.System{})
+
+	now := time.Now().UTC()
+	j1 := domain.NewJob("01J1", "u1", 1, "", domain.Payload{Content: "one", Format: "text"}, 3, now)
+	j2 := domain.NewJob("01J2", "u1", 1, "", domain.Payload{Content: "two", Format: "text"}, 3, now)
+	require.NoError(t, repo.Create(context.Background(), j1))
+	require.NoError(t, repo.Create(context.Background(), j2))
+	require.NoError(t, w.Tick(context.Background()))
+	require.Equal(t, 2, n.calls)
+	got, err := repo.GetByID(context.Background(), j2.ID)
+	require.NoError(t, err)
+	require.Equal(t, domain.JobSucceeded, got.Status)
 }
 
 func TestTickDeliversPendingJob(t *testing.T) {

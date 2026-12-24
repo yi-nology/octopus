@@ -148,7 +148,9 @@ func (r *SessionRepository) ReminderDue(ctx context.Context, now time.Time, limi
 }
 
 func (r *SessionRepository) MarkReminded(ctx context.Context, id uint64, now time.Time) error {
-	return r.dbc(ctx).Model(&SessionModel{}).Where("id = ?", id).
+	// 条件更新防并发/重入把提醒次数推过 escalate_max
+	return r.dbc(ctx).Model(&SessionModel{}).
+		Where("id = ? AND escalated_count < escalate_max", id).
 		Updates(map[string]any{
 			"escalated_count":   gorm.Expr("escalated_count + 1"),
 			"last_escalated_at": now,

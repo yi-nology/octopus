@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+	"errors"
 
 	"gorm.io/gorm"
 
@@ -55,7 +56,10 @@ func (r *Repository) GetByPublicID(ctx context.Context, ownerID, publicID string
 		q = q.Where("owner_id = ?", ownerID)
 	}
 	if err := q.First(&m).Error; err != nil {
-		return nil, domain.ErrNotFound
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
 	}
 	return toDomain(m), nil
 }

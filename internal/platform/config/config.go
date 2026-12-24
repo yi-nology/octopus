@@ -32,9 +32,10 @@ type Config struct {
 }
 
 type ServerConfig struct {
-	Addr            string `yaml:"addr" env:"OCTOPUS_SERVER_ADDR" default:":8080"`
-	ReadTimeoutSec  int    `yaml:"read_timeout_sec" env:"OCTOPUS_SERVER_READ_TIMEOUT_SEC" default:"30"`
-	WriteTimeoutSec int    `yaml:"write_timeout_sec" env:"OCTOPUS_SERVER_WRITE_TIMEOUT_SEC" default:"30"`
+	Addr             string `yaml:"addr" env:"OCTOPUS_SERVER_ADDR" default:":8080"`
+	ReadTimeoutSec   int    `yaml:"read_timeout_sec" env:"OCTOPUS_SERVER_READ_TIMEOUT_SEC" default:"30"`
+	WriteTimeoutSec  int    `yaml:"write_timeout_sec" env:"OCTOPUS_SERVER_WRITE_TIMEOUT_SEC" default:"30"`
+	MaxRequestBodyMB int    `yaml:"max_request_body_mb" env:"OCTOPUS_SERVER_MAX_REQUEST_BODY_MB" default:"8"`
 }
 
 type DatabaseConfig struct {
@@ -100,7 +101,71 @@ func Load(envs ...string) (*Config, error) {
 	if err := oekitconfig.ValidateTags(cfg); err != nil {
 		return nil, fmt.Errorf("validate config: %w", err)
 	}
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("validate config: %w", err)
+	}
 	return cfg, nil
+}
+
+// Validate 语义级校验（tag 校验只覆盖单字段 range/options）：启动期 fail-fast，
+// 避免负数超时、越界连接池、空 DSN 等配置拖到首次请求才暴露。
+func (c *Config) Validate() error {
+	if strings.TrimSpace(c.Server.Addr) == "" {
+		return fmt.Errorf("server.addr is required")
+	}
+	if c.Server.ReadTimeoutSec <= 0 || c.Server.WriteTimeoutSec <= 0 {
+		return fmt.Errorf("server read/write timeout must be > 0")
+	}
+	if c.Server.MaxRequestBodyMB < 1 || c.Server.MaxRequestBodyMB > 128 {
+		return fmt.Errorf("server.max_request_body_mb must be in [1,128]")
+	}
+	switch c.Database.Driver {
+	case "sqlite", "mysql":
+	default:
+		return fmt.Errorf("database.driver %q is unsupported (sqlite|mysql)", c.Database.Driver)
+	}
+	if strings.TrimSpace(c.Database.DSN) == "" {
+		return fmt.Errorf("database.dsn is required")
+	}
+	if c.Database.MaxOpenConns < 1 || c.Database.MaxOpenConns > 1000 {
+		return fmt.Errorf("database.max_open_conns must be in [1,1000]")
+	}
+	if c.Database.MaxIdleConns < 0 || c.Database.MaxIdleConns > c.Database.MaxOpenConns {
+		return fmt.Errorf("database.max_idle_conns must be in [0,max_open_conns]")
+	}
+	if strings.TrimSpace(c.Bots.Dir) == "" {
+		return fmt.Errorf("bots.dir is required")
+	}
+	if c.Bots.MaxInstances < 1 || c.Bots.MaxInstances > 64 {
+		return fmt.Errorf("bots.max_instances must be in [1,64]")
+	}
+	if c.Bots.MemoryPages < 64 || c.Bots.MemoryPages > 65536 {
+		return fmt.Errorf("bots.memory_pages must be in [64,65536]")
+	}
+	if c.Bots.CallTimeout <= 0 || c.Bots.CallTimeout > 10*time.Minute {
+		return fmt.Errorf("bots.call_timeout must be in (0,10m]")
+	}
+	if c.Outbox.Interval <= 0 || c.Outbox.Interval > time.Hour {
+		return fmt.Errorf("outbox.interval must be in (0,1h]")
+	}
+	if c.Outbox.BatchSize < 1 || c.Outbox.BatchSize > 1000 {
+		return fmt.Errorf("outbox.batch_size must be in [1,1000]")
+	}
+	if c.Outbox.MaxAttempts < 1 || c.Outbox.MaxAttempts > 100 {
+		return fmt.Errorf("outbox.max_attempts must be in [1,100]")
+	}
+	if c.Outbox.StaleAfter <= 0 {
+		return fmt.Errorf("outbox.stale_after must be > 0")
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Log.Level)) {
+	case "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf("log.level %q is invalid (debug|info|warn|error)", c.Log.Level)
+	}
+	if _, err := c.Location(); err != nil {
+		return err
+	}
+	return nil
 }
 
 // Location 解析 Timezone 为 *time.Location（无效时返回错误，启动期 fail-fast）。

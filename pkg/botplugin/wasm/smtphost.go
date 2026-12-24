@@ -68,7 +68,7 @@ func (h *Host) smtpRequest(ctx context.Context, m api.Module, reqPtr, reqLen uin
 		return smtpErrBadArgs
 	}
 	var req wireSMTPRequest
-	if err := json.Unmarshal(raw, &req); err != nil || req.Host == "" || len(req.To) == 0 {
+	if err := json.Unmarshal(raw, &req); err != nil || validateSMTPRequest(req) != nil {
 		return smtpErrBadArgs
 	}
 	caps := networkCaps{}
@@ -81,6 +81,22 @@ func (h *Host) smtpRequest(ctx context.Context, m api.Module, reqPtr, reqLen uin
 	}
 	out := h.smtpSendSync(ctx, req, caps)
 	return h.storeResponse(m.Name(), out)
+}
+
+func validateSMTPRequest(req wireSMTPRequest) error {
+	if req.Host == "" || strings.ContainsAny(req.Host, ": \t\r\n\x00/\\") {
+		return fmt.Errorf("invalid smtp host")
+	}
+	if req.Port < 0 || req.Port > 65535 {
+		return fmt.Errorf("invalid smtp port")
+	}
+	if len(req.To) == 0 || len(req.To) > 100 {
+		return fmt.Errorf("invalid smtp recipients")
+	}
+	if strings.TrimSpace(req.From) == "" {
+		return fmt.Errorf("invalid smtp from")
+	}
+	return nil
 }
 
 // smtpSendSync 执行 SMTP 会话并产出响应 JSON（host 侧 net/smtp）。
@@ -103,7 +119,7 @@ func (h *Host) smtpSendSync(ctx context.Context, req wireSMTPRequest, caps netwo
 			if err != nil {
 				return nil, err
 			}
-			tlsConn := tls.Client(raw, &tls.Config{ServerName: host})
+			tlsConn := tls.Client(raw, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 			if err := tlsConn.HandshakeContext(ctx); err != nil {
 				_ = raw.Close()
 				return nil, err
@@ -129,7 +145,7 @@ func (h *Host) smtpSendSync(ctx context.Context, req wireSMTPRequest, caps netwo
 	}
 	if !req.UseTLS && port != 465 {
 		if ok, _ := client.Extension("STARTTLS"); ok {
-			if err = client.StartTLS(&tls.Config{ServerName: host}); err != nil {
+			if err = client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
 				return marshalSMTPResponse(0, fmt.Sprintf("STARTTLS failed: %v", err))
 			}
 		}

@@ -22,4 +22,5 @@ func TestStatusMappings(t *testing.T) {
 	require.Equal(t, 404, HTTPStatus(CodeChannelNotFound))
 	require.Equal(t, 409, HTTPStatus(CodeIdempotencyConflict))
 	require.Equal(t, 429, HTTPStatus(CodeRateLimited))
+	require.Equal(t, 503, HTTPStatus(CodeNotReady))
 }

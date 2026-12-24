@@ -39,7 +39,14 @@ func (r *Repository) Update(ctx context.Context, k *domain.APIKey) error {
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
-		return domain.ErrNotFound
+		var exists int64
+		if err := r.db.WithContext(ctx).Model(&APIKeyModel{}).
+			Where("id = ? AND owner_id = ?", k.ID, k.OwnerID).Count(&exists).Error; err != nil {
+			return err
+		}
+		if exists == 0 {
+			return domain.ErrNotFound
+		}
 	}
 	return nil
 }

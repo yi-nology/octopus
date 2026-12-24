@@ -164,7 +164,14 @@ func (r *DigestConfigRepository) Update(ctx context.Context, c *domain.DigestCon
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
-		return domain.ErrNotFound
+		var exists int64
+		if err := r.dbc(ctx).Model(&DigestConfigModel{}).
+			Where("id = ? AND owner_id = ?", c.ID, c.OwnerID).Count(&exists).Error; err != nil {
+			return err
+		}
+		if exists == 0 {
+			return domain.ErrNotFound
+		}
 	}
 	return nil
 }

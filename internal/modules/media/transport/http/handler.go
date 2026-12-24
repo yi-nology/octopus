@@ -90,7 +90,11 @@ func (h *Handler) download(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.Header("Content-Disposition", `attachment; filename="`+sanitizeFilename(asset.Filename)+`"`)
+	if cd := mime.FormatMediaType("attachment", map[string]string{"filename": asset.Filename}); cd != "" {
+		c.Header("Content-Disposition", cd)
+	} else {
+		c.Header("Content-Disposition", "attachment")
+	}
 	c.SetContentType(safeContentType(asset.ContentType))
 	c.SetStatusCode(http.StatusOK)
 	_, _ = c.Write(asset.Data)
@@ -103,10 +107,6 @@ func (h *Handler) delete(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	httpserver.OK(c, map[string]string{"deleted": c.Param("id")})
-}
-
-func sanitizeFilename(name string) string {
-	return strings.NewReplacer(`"`, "", "\r", "", "\n", "").Replace(name)
 }
 
 // safeContentType 统一归一化媒体类型：大小写/参数（如 Text/HTML; charset=utf-8）

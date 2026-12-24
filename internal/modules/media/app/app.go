@@ -44,12 +44,15 @@ func toDTO(a *domain.Asset) AssetDTO {
 
 // Upload 校验并入库；返回 DTO。
 func (a *App) Upload(ctx context.Context, ownerID, filename, contentType string, data []byte) (*AssetDTO, error) {
+	filename = strings.TrimSpace(filename)
 	if err := domain.ValidateUpload(filename, contentType, len(data)); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(contentType) == "" {
-		contentType = "application/octet-stream"
+	normalizedType, err := domain.NormalizeContentType(contentType)
+	if err != nil {
+		return nil, err
 	}
+	contentType = normalizedType
 	asset := &domain.Asset{
 		PublicID: a.ids.New(), OwnerID: ownerID, Filename: filename,
 		ContentType: contentType, Size: len(data), Data: data,

@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"crypto/hmac"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yi-nology/octopus/internal/kernel/clock"
 	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
@@ -16,6 +18,29 @@ import (
 
 // touchThrottle last_used_at 回写节流窗口。
 const touchThrottle = 60 * time.Second
+
+const (
+	maxKeyNameRunes = 128
+	maxRatePerMin   = 60000
+)
+
+func validateKeyName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", kerrors.New(kerrors.CodeInvalidArgument, "name is required")
+	}
+	if utf8.RuneCountInString(name) > maxKeyNameRunes || strings.ContainsAny(name, "\r\n\x00") {
+		return "", kerrors.New(kerrors.CodeInvalidArgument, "invalid name")
+	}
+	return name, nil
+}
+
+func validateRate(perMin int) error {
+	if perMin < 0 || perMin > maxRatePerMin {
+		return kerrors.New(kerrors.CodeInvalidArgument, "rate_limit_per_min out of range")
+	}
+	return nil
+}
 
 type CreateCommand struct {
 	OwnerID         string
@@ -57,8 +82,12 @@ func New(repo port.Repository, ids id.Generator, clk clock.Clock) *App {
 
 // Create 新建 key；返回 DTO 与**明文 key**（仅此一次）。
 func (a *App) Create(ctx context.Context, cmd CreateCommand) (*APIKeyDTO, string, error) {
-	if cmd.Name == "" {
-		return nil, "", kerrors.Wrap(kerrors.CodeInvalidArgument, "name is required", nil)
+	name, err := validateKeyName(cmd.Name)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := validateRate(cmd.RateLimitPerMin); err != nil {
+		return nil, "", err
 	}
 	raw, err := domain.GenerateKey()
 	if err != nil {
@@ -66,7 +95,7 @@ func (a *App) Create(ctx context.Context, cmd CreateCommand) (*APIKeyDTO, string
 	}
 	now := a.clock.Now()
 	k := &domain.APIKey{
-		PublicID: a.ids.New(), OwnerID: cmd.OwnerID, Name: cmd.Name,
+		PublicID: a.ids.New(), OwnerID: cmd.OwnerID, Name: name,
 		KeyHash: domain.HashKey(raw), KeyPrefix: domain.PrefixOf(raw),
 		RateLimitPerMin: domain.NormalizeRate(cmd.RateLimitPerMin),
 		Enabled:         true, CreatedAt: now, UpdatedAt: now,
@@ -98,9 +127,16 @@ func (a *App) Update(ctx context.Context, cmd UpdateCommand) (*APIKeyDTO, error)
 		return nil, err
 	}
 	if cmd.Name != "" {
-		k.Name = cmd.Name
+		name, err := validateKeyName(cmd.Name)
+		if err != nil {
+			return nil, err
+		}
+		k.Name = name
 	}
 	if cmd.RateLimitPerMin != nil {
+		if err := validateRate(*cmd.RateLimitPerMin); err != nil {
+			return nil, err
+		}
 		k.RateLimitPerMin = domain.NormalizeRate(*cmd.RateLimitPerMin)
 	}
 	if cmd.Enabled != nil {

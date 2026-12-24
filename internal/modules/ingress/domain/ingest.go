@@ -1,7 +1,9 @@
 package domain
 
 import (
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
 )
@@ -28,14 +30,26 @@ type Ingest struct {
 	UpdatedAt time.Time
 }
 
+func normalizeIngestName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", kerrors.New(kerrors.CodeInvalidArgument, "name is required")
+	}
+	if utf8.RuneCountInString(name) > 128 || strings.ContainsAny(name, "\r\n\x00") {
+		return "", kerrors.New(kerrors.CodeInvalidArgument, "invalid name")
+	}
+	return name, nil
+}
+
 func NewIngest(publicID, ownerID, name, source, token string, cfg Config, now time.Time) (*Ingest, error) {
 	switch source {
 	case "prometheus", "zeus", "agent", "generic":
 	default:
 		return nil, ErrSourceUnknown
 	}
-	if name == "" {
-		return nil, kerrors.New(kerrors.CodeInvalidArgument, "name is required")
+	name, err := normalizeIngestName(name)
+	if err != nil {
+		return nil, err
 	}
 	return &Ingest{
 		PublicID: publicID, OwnerID: ownerID, Name: name, Source: source,
@@ -47,8 +61,9 @@ func (i *Ingest) Update(name string, cfg Config, now time.Time) error {
 	if i.Status == IngestArchived {
 		return kerrors.New(kerrors.CodeConflict, "archived ingest cannot be updated")
 	}
-	if name == "" {
-		return kerrors.New(kerrors.CodeInvalidArgument, "name is required")
+	name, err := normalizeIngestName(name)
+	if err != nil {
+		return err
 	}
 	i.Name = name
 	i.Config = cfg

@@ -35,6 +35,15 @@ type writeRequest struct {
 	Enabled       *bool    `json:"enabled"`
 }
 
+// patchRequest PATCH 语义：未出现的字段为 nil，不得覆盖原值。
+type patchRequest struct {
+	Channels      *[]string `json:"channels"`
+	Sources       *[]string `json:"sources"`
+	QuietStartMin *int      `json:"quiet_start_min"`
+	QuietEndMin   *int      `json:"quiet_end_min"`
+	Enabled       *bool     `json:"enabled"`
+}
+
 func (h *Handler) upsert(ctx context.Context, c *app.RequestContext) {
 	var req writeRequest
 	if err := c.BindJSON(&req); err != nil {
@@ -55,13 +64,13 @@ func (h *Handler) upsert(ctx context.Context, c *app.RequestContext) {
 }
 
 func (h *Handler) upsertExisting(ctx context.Context, c *app.RequestContext) {
-	var req writeRequest
+	var req patchRequest
 	if err := c.BindJSON(&req); err != nil {
 		httpserver.Fail(c, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err))
 		return
 	}
 	id := auth.From(c)
-	dto, err := h.app.Upsert(ctx, subscriberapp.UpsertCommand{
+	dto, err := h.app.Update(ctx, subscriberapp.UpdateCommand{
 		CallerUID: id.UserID, CallerAdmin: id.IsAdmin, TargetUID: c.Param("uid"),
 		Channels: req.Channels, Sources: req.Sources,
 		QuietStartMin: req.QuietStartMin, QuietEndMin: req.QuietEndMin, Enabled: req.Enabled,

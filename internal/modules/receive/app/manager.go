@@ -36,6 +36,7 @@ type Manager struct {
 
 type loop struct {
 	version string
+	typ     string
 	stop    func()
 }
 
@@ -74,6 +75,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 		return
 	}
 	want := map[string]desired{}
+	failed := map[string]bool{}
 	for _, man := range m.host.Manifests() {
 		if !man.Capabilities.Receive {
 			continue
@@ -83,6 +85,8 @@ func (m *Manager) reconcile(ctx context.Context) {
 			if ctx.Err() == nil {
 				m.log.Warn("list receive channels failed", "bot", man.Name, "error", err)
 			}
+			// 通道源读取失败 ≠ 通道下线：本轮不得停掉该 bot 的存量收消息循环
+			failed[man.Name] = true
 			continue
 		}
 		for _, ch := range chans {
@@ -92,15 +96,20 @@ func (m *Manager) reconcile(ctx context.Context) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for id := range m.disabled {
-		if _, ok := want[id]; !ok {
-			delete(m.disabled, id)
+	if len(failed) == 0 {
+		for id := range m.disabled {
+			if _, ok := want[id]; !ok {
+				delete(m.disabled, id)
+			}
 		}
 	}
 	for id, l := range m.running {
 		d, ok := want[id]
 		if ok && d.channel.Version == l.version {
 			continue
+		}
+		if !ok && failed[l.typ] {
+			continue // 来源查询失败，保留现有循环等待下一轮
 		}
 		l.stop()
 		delete(m.running, id)
@@ -133,7 +142,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 			continue
 		}
 		delete(m.disabled, id)
-		m.running[id] = &loop{version: ch.Version, stop: stop}
+		m.running[id] = &loop{version: ch.Version, typ: ch.Type, stop: stop}
 		m.log.Info("receive loop started", "channel", id, "bot", ch.Type, "owner", ch.OwnerID)
 	}
 }

@@ -58,6 +58,15 @@ async function test(w: OutboundWebhook) {
   } catch (e) { showError(e) }
 }
 
+async function rotateSecret(w: OutboundWebhook) {
+  if (!confirm(`轮换 ${w.url} 的签名密钥？旧密钥将立即失效。`)) return
+  try {
+    const res = await webhooksApi.rotateSecret(w.id)
+    createdSecret.value = res.secret
+    await load()
+  } catch (e) { showError(e) }
+}
+
 onMounted(load)
 </script>
 
@@ -96,6 +105,7 @@ onMounted(load)
           </td>
           <td style="white-space:nowrap">
             <button @click="test(w)">测试</button>
+            <button @click="rotateSecret(w)">轮换密钥</button>
             <button @click="toggle(w)">{{ w.enabled ? '停用' : '启用' }}</button>
             <button @click="del(w)">删除</button>
           </td>

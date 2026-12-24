@@ -131,6 +131,28 @@ func TestMediaHTMLLikeContentTypesNormalized(t *testing.T) {
 	}
 }
 
+func TestMediaDownloadUnicodeFilenameDisposition(t *testing.T) {
+	h := newMediaHandler(t)
+	body, ctype := multipartBody(t, "file", "报告 2026.txt", "text/plain; charset=utf-8", []byte("ok"))
+	resp := ut.PerformRequest(h.Engine, "POST", "/api/v1/media",
+		&ut.Body{Body: bytes.NewReader(body), Len: len(body)},
+		ut.Header{Key: "Content-Type", Value: ctype})
+	require.Equal(t, 201, resp.Code, resp.Body.String())
+	var created struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &created))
+
+	resp = ut.PerformRequest(h.Engine, "GET", "/api/v1/media/"+created.Data.ID, nil)
+	require.Equal(t, 200, resp.Code)
+	cd := string(resp.Header().Peek("Content-Disposition"))
+	require.Contains(t, cd, "attachment")
+	require.Contains(t, cd, "filename*=utf-8''")
+	require.NotContains(t, cd, "报告")
+}
+
 func TestMediaNotFoundEnvelope(t *testing.T) {
 	h := newMediaHandler(t)
 	resp := ut.PerformRequest(h.Engine, "GET", "/api/v1/media/01MISSING", nil)

@@ -32,6 +32,9 @@ func (m *APIKeyAuth) Middleware() app.HandlerFunc {
 		c.Request.Header.Del("X-Auth-User-Id")
 		c.Request.Header.Del("X-Auth-Username")
 		c.Request.Header.Del("X-Auth-Role-Ids")
+		c.Request.Header.Del("X-Auth-MCP")
+		c.Request.Header.Del("X-Auth-Signature")
+		c.Request.Header.Del("X-Auth-Timestamp")
 
 		raw := credentialFrom(c)
 		if raw == "" {
@@ -61,14 +64,15 @@ func (m *APIKeyAuth) Middleware() app.HandlerFunc {
 	}
 }
 
-// credentialFrom X-API-Key 头优先，其次 Bearer ok_…。
+// credentialFrom X-API-Key 头优先，其次 Bearer ok_…（scheme 大小写不敏感；
+// 空白 X-API-Key 不得挡住后续合法 Authorization）。
 func credentialFrom(c *app.RequestContext) string {
-	if v := string(c.Request.Header.Peek("X-API-Key")); v != "" {
-		return strings.TrimSpace(v)
+	if v := strings.TrimSpace(string(c.Request.Header.Peek("X-API-Key"))); v != "" {
+		return v
 	}
-	authorization := string(c.Request.Header.Peek("Authorization"))
-	if strings.HasPrefix(authorization, "Bearer ") {
-		token := strings.TrimSpace(strings.TrimPrefix(authorization, "Bearer "))
+	authorization := strings.TrimSpace(string(c.Request.Header.Peek("Authorization")))
+	if len(authorization) > 7 && strings.EqualFold(authorization[:7], "Bearer ") {
+		token := strings.TrimSpace(authorization[7:])
 		if strings.HasPrefix(token, domain.KeyPrefix) {
 			return token
 		}

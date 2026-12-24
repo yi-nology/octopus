@@ -1,6 +1,10 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+	"unicode/utf8"
+)
 
 // State 会话状态机。
 type State string
@@ -167,11 +171,20 @@ func (s *Session) Confirm(action ConfirmAction, reason, operator string, now tim
 	default:
 		return "", ErrInvalidAction
 	}
+	operator = strings.TrimSpace(operator)
+	if operator == "" {
+		operator = "unknown"
+	}
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) > 1024 {
+		reason = string([]rune(reason)[:1024])
+	}
 	s.AckedBy = operator
 	s.AckedAt = &now
 	s.EscalatedCount = 0
 	s.LastEscalatedAt = nil
 	s.LastAckAction = string(action)
+	s.AckReason = "" // 覆盖式确认：上一次拒绝原因不得残留到 approve/done
 	switch action {
 	case ConfirmApprove:
 		s.State = StateRunning

@@ -71,6 +71,7 @@ timezone: UTC
 
 func TestExplicitZeroOverridesDefault(t *testing.T) {
 	writeEnvConfig(t, "test", `
+database: {driver: sqlite, dsn: "file:test.db"}
 telemetry: {metrics_addr: ""}
 `)
 	cfg, err := Load("test")
@@ -113,8 +114,43 @@ func TestShippedConfigsStrict(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsBadSemantics(t *testing.T) {
+	base := func() *Config {
+		c := &Config{}
+		require.NoError(t, oekitconfig.ApplyTagPasses(c, nil))
+		c.Database.Driver = "sqlite"
+		c.Database.DSN = "file:test.db"
+		return c
+	}
+	require.NoError(t, base().Validate())
+
+	cases := []struct {
+		name string
+		mut  func(*Config)
+		want string
+	}{
+		{"empty dsn", func(c *Config) { c.Database.DSN = " " }, "database.dsn"},
+		{"bad driver", func(c *Config) { c.Database.Driver = "oracle" }, "unsupported"},
+		{"idle>open", func(c *Config) { c.Database.MaxOpenConns = 1; c.Database.MaxIdleConns = 2 }, "max_idle_conns"},
+		{"bad timeout", func(c *Config) { c.Server.ReadTimeoutSec = 0 }, "timeout"},
+		{"bad body", func(c *Config) { c.Server.MaxRequestBodyMB = 999 }, "max_request_body_mb"},
+		{"bad bots", func(c *Config) { c.Bots.MaxInstances = 0 }, "max_instances"},
+		{"bad memory", func(c *Config) { c.Bots.MemoryPages = 8 }, "memory_pages"},
+		{"bad outbox", func(c *Config) { c.Outbox.BatchSize = 0 }, "batch_size"},
+		{"bad log", func(c *Config) { c.Log.Level = "verbose" }, "log.level"},
+		{"bad tz", func(c *Config) { c.Timezone = "Mars/Olympus" }, "timezone"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := base()
+			tc.mut(c)
+			require.ErrorContains(t, c.Validate(), tc.want)
+		})
+	}
+}
+
 func TestLogLevelEnvOverlay(t *testing.T) {
-	writeEnvConfig(t, "test", "log: {level: warn}\n")
+	writeEnvConfig(t, "test", "database: {driver: sqlite, dsn: \"file:test.db\"}\nlog: {level: warn}\n")
 	t.Setenv("LOG_LEVEL", "debug")
 	cfg, err := Load("test")
 	require.NoError(t, err)
@@ -124,8 +160,8 @@ func TestLogLevelEnvOverlay(t *testing.T) {
 // TestLoadBootstrapPrefersConfigYAML 钉住 Docker 镜像约定：
 // etc/config.yaml（构建时由 config-{env}.yaml 重命名）优先于 etc/config-{env}.yaml。
 func TestLoadBootstrapPrefersConfigYAML(t *testing.T) {
-	writeEnvConfig(t, "local", "server: {addr: \":8081\"}\n")
-	require.NoError(t, os.WriteFile("etc/config.yaml", []byte("server: {addr: \":8082\"}\n"), 0o600))
+	writeEnvConfig(t, "local", "server: {addr: \":8081\"}\ndatabase: {driver: sqlite, dsn: \"file:test.db\"}\n")
+	require.NoError(t, os.WriteFile("etc/config.yaml", []byte("server: {addr: \":8082\"}\ndatabase: {driver: sqlite, dsn: \"file:test.db\"}\n"), 0o600))
 	cfg, err := Load("local")
 	require.NoError(t, err)
 	require.Equal(t, ":8082", cfg.Server.Addr)

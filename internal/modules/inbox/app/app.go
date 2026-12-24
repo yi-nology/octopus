@@ -41,11 +41,14 @@ func New(items port.ItemRepository, digests port.DigestConfigRepository,
 var _ ingressport.InboxRecorder = (*App)(nil)
 
 // Record ingress hook：每条实际投递的入站事件落一条收件箱（fire-and-forget）。
+const maxInboxContentRunes = 8192
+
 func (a *App) Record(ctx context.Context, ownerID string, ev ingressdomain.Event, content string, now time.Time) {
 	priority := truncateRunes(firstNonEmpty(ev.Vars["priority"], ev.Severity, "info"), 16)
 	item := &domain.Item{
 		PublicID: a.ids.New(), OwnerID: ownerID, Source: ev.Source,
-		Priority: priority, Title: truncateRunes(ev.Title, 256), Content: content, CreatedAt: now,
+		Priority: priority, Title: truncateRunes(ev.Title, 256),
+		Content: truncateRunes(content, maxInboxContentRunes), CreatedAt: now,
 	}
 	if err := a.items.Create(ctx, item); err != nil {
 		logx.Warn("inbox record failed", "owner", ownerID, "error", err)
@@ -91,8 +94,24 @@ func (a *App) List(ctx context.Context, ownerID string, unreadOnly bool, source,
 	}, nil
 }
 
-// Read ids 或 all=true；返回实际标记条数。
+// Read ids 或 all=true；返回实际标记条数。ids 去重并限制单次条数。
 func (a *App) Read(ctx context.Context, ownerID string, ids []string, all bool) (int64, error) {
+	if !all {
+		if len(ids) > 1000 {
+			return 0, kerrors.New(kerrors.CodeInvalidArgument, "too many ids (max 1000)")
+		}
+		seen := make(map[string]bool, len(ids))
+		clean := make([]string, 0, len(ids))
+		for _, raw := range ids {
+			id := strings.TrimSpace(raw)
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			clean = append(clean, id)
+		}
+		ids = clean
+	}
 	return a.items.Read(ctx, ownerID, ids, all, a.clock.Now())
 }
 
@@ -125,6 +144,9 @@ type UpsertDigestCommand struct {
 }
 
 func (a *App) CreateDigest(ctx context.Context, cmd UpsertDigestCommand) (*DigestConfigDTO, error) {
+	cmd.Name = strings.TrimSpace(cmd.Name)
+	cmd.ChannelID = strings.TrimSpace(cmd.ChannelID)
+	cmd.TemplateID = strings.TrimSpace(cmd.TemplateID)
 	if err := validateDigest(cmd.Name, cmd.ChannelID, cmd.WindowHours); err != nil {
 		return nil, err
 	}
@@ -158,13 +180,13 @@ func (a *App) UpdateDigest(ctx context.Context, ownerID string, cmd UpdateDigest
 		return nil, err
 	}
 	if cmd.Name != nil {
-		c.Name = *cmd.Name
+		c.Name = strings.TrimSpace(*cmd.Name)
 	}
 	if cmd.ChannelID != nil {
-		c.ChannelID = *cmd.ChannelID
+		c.ChannelID = strings.TrimSpace(*cmd.ChannelID)
 	}
 	if cmd.TemplateID != nil {
-		c.TemplateID = *cmd.TemplateID
+		c.TemplateID = strings.TrimSpace(*cmd.TemplateID)
 	}
 	if cmd.WindowHours != nil {
 		c.WindowHours = *cmd.WindowHours
@@ -331,15 +353,23 @@ func truncateRunes(s string, max int) string {
 	return string(r[:max])
 }
 
+const maxDigestWindowHours = 24 * 365
+
 func validateDigest(name, channelID string, windowHours int) error {
 	if name == "" {
 		return kerrors.Wrap(kerrors.CodeInvalidArgument, "name is required", nil)
+	}
+	if len([]rune(name)) > 128 || strings.ContainsAny(name, "\r\n\x00") {
+		return kerrors.Wrap(kerrors.CodeInvalidArgument, "invalid name", nil)
 	}
 	if channelID == "" {
 		return kerrors.Wrap(kerrors.CodeInvalidArgument, "channel_id is required", nil)
 	}
 	if windowHours <= 0 {
 		return kerrors.Wrap(kerrors.CodeInvalidArgument, "window_hours must be > 0", nil)
+	}
+	if windowHours > maxDigestWindowHours {
+		return kerrors.Wrap(kerrors.CodeInvalidArgument, "window_hours too large", nil)
 	}
 	return nil
 }

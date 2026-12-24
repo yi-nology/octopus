@@ -15,6 +15,8 @@ import (
 	"io"
 	"net/http"
 	neturl "net/url"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -87,7 +89,11 @@ type CreateCommand struct {
 
 // Create 建订阅；返回 DTO 与明文签名密钥（仅此一次）。
 func (a *App) Create(ctx context.Context, cmd CreateCommand) (*WebhookDTO, string, error) {
+	cmd.URL = strings.TrimSpace(cmd.URL)
 	if err := domain.ValidateConfig(cmd.URL, cmd.OnSuccess, cmd.OnFailure); err != nil {
+		return nil, "", kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
+	}
+	if err := domain.ValidateSecret(cmd.Secret); err != nil {
 		return nil, "", kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
 	}
 	secret := cmd.Secret
@@ -136,7 +142,7 @@ func (a *App) Update(ctx context.Context, cmd UpdateCommand) (*WebhookDTO, error
 	}
 	url, onSuccess, onFailure := w.URL, w.OnSuccess, w.OnFailure
 	if cmd.URL != nil {
-		url = *cmd.URL
+		url = strings.TrimSpace(*cmd.URL)
 	}
 	if cmd.OnSuccess != nil {
 		onSuccess = *cmd.OnSuccess
@@ -145,6 +151,9 @@ func (a *App) Update(ctx context.Context, cmd UpdateCommand) (*WebhookDTO, error
 		onFailure = *cmd.OnFailure
 	}
 	if err := domain.ValidateConfig(url, onSuccess, onFailure); err != nil {
+		return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
+	}
+	if err := domain.ValidateSecret(cmd.Secret); err != nil {
 		return nil, kerrors.Wrap(kerrors.CodeInvalidArgument, err.Error(), err)
 	}
 	w.URL = url
@@ -186,6 +195,31 @@ func (a *App) List(ctx context.Context, ownerID string, all bool, page paginatio
 		Items:      items,
 		Pagination: pagination.Meta{Page: page.Page, PageSize: page.Size, Total: total},
 	}, nil
+}
+
+// RotateSecret 生成并保存新签名密钥，返回明文（仅此一次）。
+// 独立端点避免 PATCH 回显体既回订阅对象又回密钥造成契约分裂。
+func (a *App) RotateSecret(ctx context.Context, ownerID, publicID string) (string, error) {
+	w, err := a.repo.GetByPublicID(ctx, ownerID, publicID)
+	if err != nil {
+		return "", err
+	}
+	secret, err := domain.NewSecret()
+	if err != nil {
+		return "", kerrors.Wrap(kerrors.CodeInternal, "generate webhook secret", err)
+	}
+	ct, version, err := a.cipher.Encrypt([]byte(secret))
+	if err != nil {
+		return "", kerrors.Wrap(kerrors.CodeInternal, "encrypt secret failed", err)
+	}
+	w.Secret = secret
+	w.SecretCipher = ct
+	w.SecretKeyVersion = version
+	w.UpdatedAt = a.clock.Now()
+	if err := a.repo.Update(ctx, w); err != nil {
+		return "", err
+	}
+	return secret, nil
 }
 
 func (a *App) Delete(ctx context.Context, ownerID, publicID string) error {
@@ -332,10 +366,17 @@ func (a *App) post(ctx context.Context, wh domain.Webhook, secret, event string,
 	deliveryID := a.ids.New()
 	backoffs := []time.Duration{time.Second, 3 * time.Second}
 	var lastErr error
+	var retryAfter time.Duration
 	status := 0
 	for attempt := 0; attempt < attempts; attempt++ {
-		if attempt > 0 && !sleepCtx(ctx, backoffs[attempt-1]) {
-			break
+		if attempt > 0 {
+			delay := backoffs[attempt-1]
+			if retryAfter > 0 {
+				delay = retryAfter
+			}
+			if !sleepCtx(ctx, delay) {
+				break
+			}
 		}
 		req, rerr := http.NewRequestWithContext(ctx, http.MethodPost, wh.URL, bytes.NewReader(body))
 		if rerr != nil {
@@ -360,11 +401,41 @@ func (a *App) post(ctx context.Context, wh domain.Webhook, secret, event string,
 		if status >= 400 && status < 500 && status != http.StatusTooManyRequests {
 			break // 4xx = 集成方语义错误，重试无意义
 		}
+		retryAfter = 0
+		if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
+			retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
+		}
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("no attempt made")
 	}
 	return status, lastErr
+}
+
+// parseRetryAfter 解析 Retry-After（秒数或 HTTP-date），封顶 30s 防止恶意/异常值拖死分发。
+func parseRetryAfter(header string, now time.Time) time.Duration {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return 0
+	}
+	var d time.Duration
+	if secs, err := strconv.Atoi(header); err == nil {
+		if secs <= 0 {
+			return 0
+		}
+		d = time.Duration(secs) * time.Second
+	} else if t, err := http.ParseTime(header); err == nil {
+		if !t.After(now) {
+			return 0
+		}
+		d = t.Sub(now)
+	} else {
+		return 0
+	}
+	if d > 30*time.Second {
+		d = 30 * time.Second
+	}
+	return d
 }
 
 func (a *App) decryptSecret(w *domain.Webhook) (string, error) {

@@ -59,9 +59,25 @@ func (w *Worker) Tick(ctx context.Context) error {
 	}
 	var first error
 	for _, j := range jobs {
-		if err := w.app.ProcessJob(ctx, j.ID); err != nil && first == nil {
+		if err := ctx.Err(); err != nil {
+			if first == nil {
+				first = err
+			}
+			break
+		}
+		if err := w.processSafe(ctx, j.ID); err != nil && first == nil {
 			first = err
 		}
 	}
 	return first
+}
+
+// processSafe 单个 job 的 panic 不得打崩整个 outbox worker（其余 job 继续处理）。
+func (w *Worker) processSafe(ctx context.Context, id uint64) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			logx.Error("outbox job panic recovered", "job_id", id, "panic", r)
+		}
+	}()
+	return w.app.ProcessJob(ctx, id)
 }

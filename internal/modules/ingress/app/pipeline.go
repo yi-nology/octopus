@@ -96,11 +96,18 @@ func (a *App) handleEvent(ctx context.Context, ing *domain.Ingest, ev domain.Eve
 	templateOverride string) (*IngestResult, error) {
 	now := a.clock.Now()
 	vars := copyVars(ev.Vars)
+	if ev.Fingerprint == "" {
+		ev.Fingerprint = fallbackFingerprint(ev)
+	}
 
 	rule := domain.FirstMatchingRule(ing.Config.Rules, ev, vars)
+	// dedup.group_by 必须看到 enrich 之后的变量，否则按映射值分组会退回原始值；
+	// 静默判定仍在 rulePipeline 里用原始 vars（silence 先于 enrich 语义不变）。
 	fingerprint := ev.Fingerprint
 	if rule != nil && rule.Dedup != nil && len(rule.Dedup.GroupBy) > 0 {
-		fingerprint = domain.DedupFingerprint(rule.Dedup.GroupBy, vars, ev.Fingerprint)
+		enriched := copyVars(vars)
+		domain.ApplyEnrich(rule, enriched)
+		fingerprint = domain.DedupFingerprint(rule.Dedup.GroupBy, enriched, ev.Fingerprint)
 	}
 
 	// resolved：按指纹关单后继续投递恢复通知
@@ -182,6 +189,11 @@ func (a *App) rulePipeline(ctx context.Context, ing *domain.Ingest, rule *domain
 		if len(action.Channels) == 0 && len(action.Subscribers) == 0 {
 			continue
 		}
+		// 先解析收件通道：无人可投时不要渲染/登记 agent 会话（避免悬空会话与无效写库）
+		channels := a.resolveChannels(ctx, action, ev, vars, now)
+		if len(channels) == 0 {
+			continue
+		}
 		content, err := a.renderFor(ctx, ing.OwnerID, templateOverride, pickTemplateID(action.TemplateID, ing.Config.DefaultTemplateID), ev.DefaultTemplate, vars)
 		if err != nil {
 			// 单个动作渲染失败不阻断其余动作
@@ -194,7 +206,6 @@ func (a *App) rulePipeline(ctx context.Context, ing *domain.Ingest, rule *domain
 		if firstContent == "" {
 			firstContent = content
 		}
-		channels := a.resolveChannels(ctx, action, ev, vars, now)
 		delivered += a.deliverTo(ctx, ing.OwnerID, channels, content)
 	}
 	if delivered == 0 {
@@ -246,8 +257,15 @@ func (a *App) upsertTicket(ctx context.Context, ing *domain.Ingest, rule *domain
 		}
 		return ticket.PublicID, nil
 	}
+	wasResolved := existing.Status == domain.StatusResolved
 	existing.Status = domain.StatusFiring
 	existing.ResolvedAt = nil
+	if wasResolved {
+		// 恢复后再次触发是新的告警周期：重置升级/抑制计数
+		existing.EscalatedCount = 0
+		existing.LastEscalatedAt = nil
+		existing.SuppressedCount = 0
+	}
 	existing.LastNotifiedAt = now
 	existing.LastMessage = content
 	existing.Severity = ev.Severity
@@ -274,7 +292,12 @@ func (a *App) renderFor(ctx context.Context, ownerID, override, templateID, defa
 
 func (a *App) deliverTo(ctx context.Context, ownerID string, channels []string, content string) int {
 	delivered := 0
+	seen := make(map[string]bool, len(channels))
 	for _, ch := range channels {
+		if ch == "" || seen[ch] {
+			continue // 目标/动作重复列出同一通道不得重复投递
+		}
+		seen[ch] = true
 		if err := a.deliver.QuickEnqueue(ctx, ownerID, ch, content); err != nil {
 			continue
 		}

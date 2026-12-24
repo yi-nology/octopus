@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/yi-nology/octopus/internal/kernel/clock"
@@ -88,10 +89,13 @@ func (a *App) UpdateChannel(ctx context.Context, cmd UpdateChannelCommand) (*Cha
 	if name == "" {
 		name = existing.Name
 	}
-	cfg := cmd.Config
-	if cfg == nil {
-		cfg = map[string]any{}
+	cfg := map[string]any{}
+	if cmd.Config == nil {
 		for k, v := range existing.Config {
+			cfg[k] = v
+		}
+	} else {
+		for k, v := range cmd.Config {
 			cfg[k] = v
 		}
 	}
@@ -102,7 +106,12 @@ func (a *App) UpdateChannel(ctx context.Context, cmd UpdateChannelCommand) (*Cha
 	for _, k := range m.SecretFields {
 		if v, ok := cfg[k]; ok {
 			if s, isStr := v.(string); isStr && s == "******" {
-				cfg[k] = snap.Secret[k]
+				if sv, exists := snap.Secret[k]; exists {
+					cfg[k] = sv
+				} else {
+					// 列表可能对声明了但从未保存的可选密钥也回显掩码；不能把 nil 写给校验器
+					delete(cfg, k)
+				}
 			}
 			continue
 		}
@@ -156,7 +165,8 @@ func (a *App) ListChannels(ctx context.Context, ownerID string, all bool, typ, s
 	for _, ch := range rows {
 		m, ok := a.catalog.Get(ch.Type)
 		if !ok {
-			continue
+			// 下架/缺失插件的存量通道仍要可见可管理（否则列表数量与 total 不一致且无法发现）
+			m = botplugin.Manifest{}
 		}
 		items = append(items, *toDTO(ch, m, m.SecretFields...))
 	}
@@ -283,6 +293,7 @@ func secretKeys(secret map[string]any) []string {
 	for k := range secret {
 		out = append(out, k)
 	}
+	sort.Strings(out)
 	return out
 }
 

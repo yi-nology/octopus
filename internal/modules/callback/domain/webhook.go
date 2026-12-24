@@ -63,8 +63,12 @@ func NewSecret() (string, error) {
 
 // ValidateConfig 创建/更新校验。
 func ValidateConfig(rawURL string, onSuccess, onFailure bool) error {
-	if strings.TrimSpace(rawURL) == "" {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
 		return fmt.Errorf("url is required")
+	}
+	if len(rawURL) > 2048 || strings.ContainsAny(rawURL, "\r\n\x00") {
+		return fmt.Errorf("invalid url")
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -72,6 +76,14 @@ func ValidateConfig(rawURL string, onSuccess, onFailure bool) error {
 	}
 	if !onSuccess && !onFailure {
 		return fmt.Errorf("at least one event (succeeded/failed) must be enabled")
+	}
+	return nil
+}
+
+// ValidateSecret 自定义/轮换签名密钥校验（拒绝头部注入与超长密钥）。
+func ValidateSecret(secret string) error {
+	if len(secret) > 512 || strings.ContainsAny(secret, "\r\n\x00") {
+		return fmt.Errorf("invalid secret")
 	}
 	return nil
 }

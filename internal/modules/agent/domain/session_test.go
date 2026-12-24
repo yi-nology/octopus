@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -123,6 +124,24 @@ func TestConfirmActions(t *testing.T) {
 	s4 := newSession()
 	_, err = s4.Confirm(ConfirmAction("nope"), "", "dave", now)
 	require.ErrorIs(t, err, ErrInvalidAction)
+
+	// 覆盖式确认：后续 approve 清掉先前 deny 原因，且超长原因截断、空操作人兜底
+	s5 := newSession()
+	s5.ApplyEvent("zcode", "input_required", "", "", "", "", "", "", "n", nil, 0, 0, now)
+	_, err = s5.Confirm(ConfirmDeny, "no", "bob", now)
+	require.NoError(t, err)
+	_, err = s5.Confirm(ConfirmApprove, "ignored", "  ", now)
+	require.NoError(t, err)
+	require.Equal(t, "", s5.AckReason)
+	require.Equal(t, "unknown", s5.AckedBy)
+	require.Equal(t, StateRunning, s5.State)
+
+	s6 := newSession()
+	s6.ApplyEvent("zcode", "input_required", "", "", "", "", "", "", "n", nil, 0, 0, now)
+	longReason := strings.Repeat("因", 1100)
+	_, err = s6.Confirm(ConfirmDeny, longReason, "bob", now)
+	require.NoError(t, err)
+	require.Equal(t, 1024, len([]rune(s6.AckReason)))
 }
 
 func TestDueForReminder(t *testing.T) {

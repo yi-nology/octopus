@@ -3,9 +3,11 @@ package domain
 
 import (
 	"fmt"
+	"mime"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	kerrors "github.com/yi-nology/octopus/internal/kernel/errors"
 )
@@ -29,12 +31,37 @@ type Asset struct {
 	CreatedAt   time.Time
 }
 
+// NormalizeContentType 空白归一化为 octet-stream；非空值必须是合法 MIME 且无头部注入。
+func NormalizeContentType(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "application/octet-stream", nil
+	}
+	if len(raw) > 128 || strings.ContainsAny(raw, "\r\n\x00") {
+		return "", kerrors.New(kerrors.CodeInvalidArgument, "invalid content type")
+	}
+	if _, _, err := mime.ParseMediaType(raw); err != nil {
+		return "", kerrors.New(kerrors.CodeInvalidArgument, "invalid content type")
+	}
+	return raw, nil
+}
+
+func hasControlChar(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
 // ValidateUpload 上传校验：非空、大小、文件名清洗、头部字段长度/换行护栏。
 func ValidateUpload(filename, contentType string, size int) error {
-	if strings.TrimSpace(filename) == "" {
+	filename = strings.TrimSpace(filename)
+	if filename == "" {
 		return kerrors.New(kerrors.CodeInvalidArgument, "filename is required")
 	}
-	if len([]rune(filename)) > 255 {
+	if utf8.RuneCountInString(filename) > 255 {
 		return kerrors.New(kerrors.CodeInvalidArgument, "filename too long (max 255 chars)")
 	}
 	if size <= 0 {
@@ -44,11 +71,12 @@ func ValidateUpload(filename, contentType string, size int) error {
 		return kerrors.Wrap(kerrors.CodeInvalidArgument,
 			fmt.Sprintf("file too large: %d > %d", size, MaxSize), nil)
 	}
-	if filepath.Base(filename) != filename || filename == "." || filename == ".." {
+	if filepath.Base(filename) != filename || filename == "." || filename == ".." ||
+		strings.ContainsAny(filename, `\/`) || hasControlChar(filename) {
 		return kerrors.New(kerrors.CodeInvalidArgument, "invalid filename")
 	}
-	if len(contentType) > 128 || strings.ContainsAny(contentType, "\r\n") {
-		return kerrors.New(kerrors.CodeInvalidArgument, "invalid content type")
+	if _, err := NormalizeContentType(contentType); err != nil {
+		return err
 	}
 	return nil
 }

@@ -1,6 +1,20 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const maxChannelNameRunes = 128
+
+func normalizeName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > maxChannelNameRunes || strings.ContainsAny(name, "\r\n\x00") {
+		return "", ErrConfigInvalid
+	}
+	return name, nil
+}
 
 type Status string
 
@@ -29,7 +43,8 @@ type Credential struct {
 }
 
 func NewChannel(publicID, ownerID, name, typ string, cfg map[string]any, now time.Time) (*Channel, error) {
-	if name == "" || typ == "" {
+	name, err := normalizeName(name)
+	if err != nil || typ == "" {
 		return nil, ErrConfigInvalid
 	}
 	return &Channel{
@@ -42,7 +57,8 @@ func (c *Channel) Update(name string, cfg map[string]any, now time.Time) error {
 	if c.Status == StatusArchived {
 		return ErrDisabled
 	}
-	if name == "" {
+	name, err := normalizeName(name)
+	if err != nil {
 		return ErrConfigInvalid
 	}
 	c.Name = name

@@ -239,6 +239,7 @@ export const webhooksApi = {
   update: (id: string, body: Partial<OutboundWebhook>) => api.patch<OutboundWebhook>(`/api/v1/webhooks/${id}`, body),
   delete: (id: string) => api.delete<void>(`/api/v1/webhooks/${id}`),
   test: (id: string) => api.post<{ upstream_status: number; ok: boolean }>(`/api/v1/webhooks/${id}/test`, {}),
+  rotateSecret: (id: string) => api.post<{ secret: string }>(`/api/v1/webhooks/${id}/rotate-secret`, {}),
 }
 
 export interface DigestConfig {

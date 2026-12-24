@@ -36,18 +36,18 @@ func (o *Options) defaults() {
 		// （实测 TestWASMWebhookSendWith5MiBMedia "runtime closed"）。
 		o.MemoryPages = 1024
 	}
-	if o.CallTimeout == 0 {
+	if o.CallTimeout <= 0 {
 		o.CallTimeout = 30 * time.Second
 	}
-	if o.AcquireTimeout == 0 {
+	if o.AcquireTimeout <= 0 {
 		o.AcquireTimeout = 5 * time.Second
 	}
-	if o.HTTPTimeout == 0 {
+	if o.HTTPTimeout <= 0 {
 		// 长轮询 bot（微信 iLink 服务端 hold 35s）需要比发送更大的出站上限；
 		// 每次 guest 调用仍受 receive CallTimeout / send CallTimeout 约束。
 		o.HTTPTimeout = 60 * time.Second
 	}
-	if o.MaxResponseBytes == 0 {
+	if o.MaxResponseBytes <= 0 {
 		o.MaxResponseBytes = 8 << 20
 	}
 	if o.Log == nil {

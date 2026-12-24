@@ -209,6 +209,41 @@ func TestDefaultPipelineDelivers(t *testing.T) {
 	require.Equal(t, "rendered-default", kit.deliver.sent[0].content)
 }
 
+func TestDefaultPipelineDedupesDuplicateTargets(t *testing.T) {
+	ing := ingestWith(domain.Config{Targets: []string{"01JC1", "01JC1", "01JC2", ""}})
+	kit := newKit(ing, promEvent(domain.StatusFiring))
+	res, err := kit.app.HandleIngest(context.Background(), "tok", "", nil)
+	require.NoError(t, err)
+	require.Equal(t, 2, res.Delivered)
+	require.Len(t, kit.deliver.sent, 2)
+}
+
+func TestRuleDedupGroupBySeesEnrichedVars(t *testing.T) {
+	cfg := domain.Config{Rules: []domain.Rule{{
+		Match: domain.RuleMatch{Severity: []string{"critical"}},
+		Enrich: map[string]map[string]string{
+			"env": {"prod": "production"},
+		},
+		Dedup:   &domain.RuleDedup{GroupBy: []string{"env"}, WindowSeconds: 300},
+		Actions: []domain.RuleAction{{Channels: []string{"01JC1"}}},
+	}}}
+	ev := promEvent(domain.StatusFiring)
+	ev.Vars["env"] = "prod"
+	kit := newKit(ingestWith(cfg), ev)
+	res1, err := kit.app.HandleIngest(context.Background(), "tok", "", nil)
+	require.NoError(t, err)
+	require.True(t, res1.Accepted)
+
+	// Parser 的默认指纹相同；按 enrich 后的 env 分组仍应命中同一工单
+	ev2 := promEvent(domain.StatusFiring)
+	ev2.Vars["env"] = "prod"
+	kit.app.sources = fakeSources{fakeSource{ev: ev2}}
+	res2, err := kit.app.HandleIngest(context.Background(), "tok", "", nil)
+	require.NoError(t, err)
+	require.True(t, res2.Suppressed)
+	require.Equal(t, res1.TicketPublicID, res2.TicketPublicID)
+}
+
 func TestDefaultPipelineSeverityAndIgnoreResolved(t *testing.T) {
 	ing := ingestWith(domain.Config{
 		Targets: []string{"01JC1"}, SeverityFilter: []string{"warning"}, IgnoreResolved: true,

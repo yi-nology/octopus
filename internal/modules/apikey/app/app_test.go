@@ -95,6 +95,27 @@ func TestTouchKeyThrottle(t *testing.T) {
 	require.Len(t, repo.touched, 1)
 }
 
+func TestNameAndRateValidation(t *testing.T) {
+	repo := newFakeRepo()
+	a := New(repo, id.NewULID(), clock.System{})
+	_, _, err := a.Create(context.Background(), CreateCommand{OwnerID: "u1", Name: "   "})
+	require.Error(t, err)
+	_, _, err = a.Create(context.Background(), CreateCommand{OwnerID: "u1", Name: "bad\r\nname"})
+	require.Error(t, err)
+	_, _, err = a.Create(context.Background(), CreateCommand{OwnerID: "u1", Name: "k", RateLimitPerMin: -1})
+	require.Error(t, err)
+
+	dto, _, err := a.Create(context.Background(), CreateCommand{OwnerID: "u1", Name: "  ci key  "})
+	require.NoError(t, err)
+	require.Equal(t, "ci key", dto.Name)
+	bad := -5
+	_, err = a.Update(context.Background(), UpdateCommand{OwnerID: "u1", PublicID: dto.ID, RateLimitPerMin: &bad})
+	require.Error(t, err)
+	tooBig := 60001
+	_, err = a.Update(context.Background(), UpdateCommand{OwnerID: "u1", PublicID: dto.ID, RateLimitPerMin: &tooBig})
+	require.Error(t, err)
+}
+
 func TestUpdateScopeAndRate(t *testing.T) {
 	repo := newFakeRepo()
 	a := New(repo, id.NewULID(), clock.System{})
