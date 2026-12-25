@@ -97,3 +97,21 @@ jobs:
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o /tmp/gitleaks.tgz
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           /tmp/gitleaks detect --source . --log-opts=--all --redact -v --no-banner
+
+  # 镜像即发布物：Dockerfile + 基础镜像 + 镜像内前端/wasm 构建的组合只有这里会真跑。
+  # （2026-12-25 本地验证发现过 .dockerignore 漏项把宿主 node_modules 带进上下文、
+  # 镜像内漏跑 migrate 的连带问题——CI 没有这道门时都会到部署时才发现。）
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: build image
+        run: docker build -t octopus:ci .
+      - name: verify image contents
+        run: |
+          cid=$(docker create octopus:ci)
+          docker cp "$cid:/plugins/bots" - | tar -t | grep -c '\.wasm' | grep -qx 21
+          docker cp "$cid:/octopus-migrate" - >/dev/null
+          docker cp "$cid:/octopusd" - >/dev/null
+          docker rm -f "$cid"
