@@ -7,7 +7,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/yi-nology/octopus/internal/kernel/transaction"
 	"github.com/yi-nology/octopus/internal/modules/inbox/domain"
 	"github.com/yi-nology/octopus/internal/modules/inbox/port"
 )
@@ -21,9 +20,6 @@ type ItemRepository struct {
 func NewItemRepository(db *gorm.DB) *ItemRepository { return &ItemRepository{db: db} }
 
 func (r *ItemRepository) dbc(ctx context.Context) *gorm.DB {
-	if tx, ok := transaction.TxFrom(ctx); ok {
-		return tx.(*gorm.DB).WithContext(ctx)
-	}
 	return r.db.WithContext(ctx)
 }
 

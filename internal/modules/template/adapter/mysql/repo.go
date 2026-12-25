@@ -8,7 +8,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/yi-nology/octopus/internal/kernel/transaction"
 	"github.com/yi-nology/octopus/internal/modules/template/domain"
 	"github.com/yi-nology/octopus/internal/modules/template/port"
 )
@@ -20,9 +19,6 @@ type Repository struct {
 func NewRepository(db *gorm.DB) *Repository { return &Repository{db: db} }
 
 func (r *Repository) dbc(ctx context.Context) *gorm.DB {
-	if tx, ok := transaction.TxFrom(ctx); ok {
-		return tx.(*gorm.DB).WithContext(ctx)
-	}
 	return r.db.WithContext(ctx)
 }
 

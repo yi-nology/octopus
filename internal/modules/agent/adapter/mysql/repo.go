@@ -8,7 +8,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/yi-nology/octopus/internal/kernel/transaction"
 	"github.com/yi-nology/octopus/internal/modules/agent/domain"
 	"github.com/yi-nology/octopus/internal/modules/agent/port"
 )
@@ -24,9 +23,6 @@ func NewSessionRepository(db *gorm.DB) *SessionRepository {
 }
 
 func (r *SessionRepository) dbc(ctx context.Context) *gorm.DB {
-	if tx, ok := transaction.TxFrom(ctx); ok {
-		return tx.(*gorm.DB).WithContext(ctx)
-	}
 	return r.db.WithContext(ctx)
 }
 
