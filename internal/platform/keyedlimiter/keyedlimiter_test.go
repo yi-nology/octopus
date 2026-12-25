@@ -31,7 +31,4 @@ func TestAllowAndRetryAfter(t *testing.T) {
 	r2 := New[string](1, 60)
 	_, ok = r2.AllowWithRetryAfter("k", 3600)
 	require.True(t, ok)
-	r2.Reset()
-	_, ok = r2.AllowWithRetryAfter("k", 3600)
-	require.True(t, ok)
 }

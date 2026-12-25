@@ -8,6 +8,7 @@ require (
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-gormigrate/gormigrate/v2 v2.1.7
 	github.com/gorilla/websocket v1.5.3
+	github.com/oekit/authx v0.25.0
 	github.com/oekit/concurrency v0.55.0
 	github.com/oekit/core v0.25.0
 	github.com/oekit/gormx v0.22.0
@@ -16,7 +17,6 @@ require (
 	github.com/oekit/metrics v0.8.0
 	github.com/oekit/middleware v0.34.1
 	github.com/oekit/pkg v0.90.0
-	github.com/oklog/ulid/v2 v2.1.2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/stretchr/testify v1.12.1
 	github.com/tetratelabs/wazero v1.12.0
@@ -49,7 +49,6 @@ require (
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.2.2 // indirect
-	github.com/oekit/authx v0.24.0 // indirect
 	github.com/oekit/bootstrap v0.9.2 // indirect
 	github.com/oekit/core/transport/hertzbridge v0.1.2 // indirect
 	github.com/oekit/registry v0.12.1 // indirect

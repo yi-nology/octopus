@@ -67,10 +67,6 @@ func DefaultPriority(event, explicit string) Priority {
 	}
 }
 
-func WaitingState(s State) bool {
-	return s == StateWaitingPermission || s == StateWaitingInput
-}
-
 // Session agent 会话：session_id 非空的事件聚合为有状态会话（P2）。
 type Session struct {
 	ID             uint64

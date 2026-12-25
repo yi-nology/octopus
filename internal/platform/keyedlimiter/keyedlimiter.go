@@ -4,7 +4,6 @@
 package keyedlimiter
 
 import (
-	"context"
 	"math"
 	"sync"
 	"time"
@@ -107,20 +106,4 @@ func (r *Registry[K]) AllowWithRetryAfter(key K, perMin int) (int, bool) {
 		return r.fullRetryAfter, false
 	}
 	return int(math.Max(1, math.Ceil(wait.Seconds()))), false
-}
-
-// Reset 清空全部桶（测试/运维复位）：整表重建。
-func (r *Registry[K]) Reset() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	old := r.kl
-	r.kl = r.newKeyed()
-	_ = old.Close(context.Background())
-}
-
-// Len 当前登记条目数（观测用）。
-func (r *Registry[K]) Len() int {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.kl.Len()
 }
