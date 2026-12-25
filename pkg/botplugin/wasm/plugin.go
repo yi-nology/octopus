@@ -19,7 +19,8 @@ type plugin struct {
 	key      string
 	manifest botplugin.Manifest
 	compiled wazero.CompiledModule
-	pool     chan *instance
+	pool     chan *instance // 空闲实例（启动期读 manifest 的实例常驻其中）
+	slots    chan struct{}  // 实例名额：每个已创建实例占一席（容量 MaxInstances）
 	nextID   atomic.Int64
 	recvSeq  atomic.Int64
 }
@@ -35,11 +36,17 @@ func (h *Host) loadPlugin(ctx context.Context, path string, data []byte) (*plugi
 		return nil, fmt.Errorf("compile: %w", err)
 	}
 	key := strings.TrimSuffix(filepath.Base(path), ".wasm")
-	p := &plugin{key: key, compiled: compiled, pool: make(chan *instance, h.opts.MaxInstances)}
+	p := &plugin{
+		key:      key,
+		compiled: compiled,
+		pool:     make(chan *instance, h.opts.MaxInstances),
+		slots:    make(chan struct{}, h.opts.MaxInstances),
+	}
 	first, err := h.newInstance(ctx, p, 0)
 	if err != nil {
 		return nil, fmt.Errorf("instantiate: %w", err)
 	}
+	p.slots <- struct{}{} // 读 manifest 的实例常驻并占用第 0 席
 	m, err := h.readManifest(ctx, first.mod)
 	if err != nil {
 		p.pool <- first
@@ -51,14 +58,9 @@ func (h *Host) loadPlugin(ctx context.Context, path string, data []byte) (*plugi
 	p.manifest = m
 	h.caps.Store(first.name, capsOf(m))
 	p.pool <- first
-	for i := 1; i < h.opts.MaxInstances; i++ {
-		inst, err := h.newInstance(ctx, p, i)
-		if err != nil {
-			return nil, err
-		}
-		h.caps.Store(inst.name, capsOf(m))
-		p.pool <- inst
-	}
+	// 其余实例不预热：acquire 在名额未满时就地创建（懒创建）。此前按
+	// MaxInstances 预热全部实例——21 插件 × 2 实例常驻实测 ~3.4GB，绝大多数
+	// 机器人长期空闲，预热的实例纯占内存且拖慢启动。
 	return p, nil
 }
 
@@ -73,32 +75,51 @@ func (h *Host) newInstance(ctx context.Context, p *plugin, idx int) (*instance, 
 }
 
 func (h *Host) acquire(ctx context.Context, p *plugin) (*instance, error) {
+	// 快路径：复用空闲实例。
+	select {
+	case inst := <-p.pool:
+		return inst, nil
+	default:
+	}
+	// 慢路径：名额未满则就地创建（懒创建，占用等待预算由 AcquireTimeout 界定）；
+	// 名额已满则等空闲实例归还。
 	ctx, cancel := context.WithTimeout(ctx, h.opts.AcquireTimeout)
 	defer cancel()
 	select {
+	case p.slots <- struct{}{}:
 	case inst := <-p.pool:
 		return inst, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+	inst, err := h.newInstance(ctx, p, int(p.nextID.Add(1)))
+	if err != nil {
+		<-p.slots
+		return nil, err
+	}
+	h.caps.Store(inst.name, capsOf(p.manifest))
+	return inst, nil
 }
 
 func (h *Host) release(ctx context.Context, p *plugin, inst *instance, bad bool) {
 	if !bad {
-		p.pool <- inst
-		return
+		select {
+		case p.pool <- inst:
+			return
+		default:
+			// 不可达（实例总数受 slots 约束 ≤ MaxInstances = pool 容量）；
+			// 防御性按坏实例回收，保持名额账目一致。
+		}
 	}
 	h.closeWSByOwner(inst.name)
 	h.dropResponsesByOwner(inst.name)
 	_ = inst.mod.Close(ctx)
-	idx := int(p.nextID.Add(1)) + h.opts.MaxInstances
-	repl, err := h.newInstance(ctx, p, idx)
-	if err != nil {
-		h.opts.Log.Error("bot instance refill failed", "bot", p.manifest.Name, "error", err)
-		return
+	// 归还名额；下次 acquire 懒重建（取代此前的立即 refill——坏实例之后
+	// 往往没有立即流量，预热重建纯浪费）。
+	select {
+	case <-p.slots:
+	default:
 	}
-	h.caps.Store(repl.name, capsOf(p.manifest))
-	p.pool <- repl
 }
 
 func (h *Host) readManifest(ctx context.Context, mod api.Module) (botplugin.Manifest, error) {
