@@ -11,11 +11,11 @@ require (
 	github.com/oekit/concurrency v0.55.0
 	github.com/oekit/core v0.25.0
 	github.com/oekit/gormx v0.22.0
-	github.com/oekit/hertz v0.22.1
+	github.com/oekit/hertz v0.22.3
 	github.com/oekit/logx v0.19.0
 	github.com/oekit/metrics v0.8.0
 	github.com/oekit/middleware v0.34.1
-	github.com/oekit/pkg v0.88.1
+	github.com/oekit/pkg v0.90.0
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/stretchr/testify v1.12.1
@@ -54,14 +54,14 @@ require (
 	github.com/oekit/core/transport/hertzbridge v0.1.2 // indirect
 	github.com/oekit/registry v0.12.1 // indirect
 	github.com/oekit/tracing v0.11.0 // indirect
-	github.com/pandatix/go-abnf v0.5.5 // indirect
+	github.com/pandatix/go-abnf v0.6.0 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect
-	github.com/prometheus/common v0.74.0 // indirect
+	github.com/prometheus/common v0.75.0 // indirect
 	github.com/prometheus/procfs v0.23.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/tidwall/gjson v1.22.1 // indirect
 	github.com/tidwall/match v1.2.2 // indirect
-	github.com/tidwall/pretty v1.3.2 // indirect
+	github.com/tidwall/pretty v1.4.0 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
@@ -73,7 +73,7 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	gorm.io/plugin/dbresolver v1.6.2 // indirect
-	modernc.org/libc v1.83.3 // indirect
+	modernc.org/libc v1.83.5 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.2 // indirect
 	modernc.org/sqlite v1.64.0 // indirect

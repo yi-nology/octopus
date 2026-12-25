@@ -20,6 +20,11 @@ make run       # migrate + :8080（SQLite，dev_user 身份）
 配置均位于 `etc/config-{env}.yaml`，用 `-env` 选择；环境变量经 oekit `env` tag +
 `ApplyEnvOverlay` 覆盖 YAML
 
+> **TypeScript 钉 `~6.0.3`（2026-12-25 实测）**：TS 7.1.2 尚不可用——`vue-tsc 3.4.4`
+> 加载 `typescript/lib/tsc` 子路径，TS 7 不再导出该子路径，`pnpm build` 直接报
+> `ERR_PACKAGE_PATH_NOT_EXPORTED`。升级 TS 前先确认 vue-tsc 已支持 TS 7（本地实测
+> `pnpm build` 通过再改 pin）。
+
 ## 提交前
 
 ```bash
