@@ -7,3 +7,8 @@ plugins/bots/*.wasm
 *.db-*
 .env
 .env.*
+# 宿主机前端产物不进构建上下文：node_modules 含 darwin 原生模块，会在
+# `COPY frontend/ .`（pnpm install 之后）覆盖容器内 linux 依赖；web/dist
+# 由镜像内 frontend 阶段产出（COPY --from=frontend），宿主的无用且拖慢上下文
+frontend/node_modules
+web/dist

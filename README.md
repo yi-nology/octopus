@@ -55,6 +55,39 @@ curl -s localhost:8080/api/v1/bots | jq
 （如 `OCTOPUS_ENCRYPTION_KEY`、`OCTOPUS_SERVER_ADDR`、`LOG_LEVEL`），本地可选 `.env`
 （`oekitconfig.LoadDotEnv`）。日志走 `oekit/logx`（YAML `log.level` / `LOG_LEVEL` 控制级别）。
 
+## 容器部署（Docker）
+
+```bash
+docker build -t octopus .
+
+# 数据目录：镜像以 distroless nonroot（uid 65532）运行，目录须对它可写；
+# k8s 用 PVC + securityContext.fsGroup: 65532。
+mkdir -p ./octopus-data && chmod 777 ./octopus-data
+DSN='file:/data/octopus.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)'
+
+# 1) 先建表/升级 schema（独立的 migrate 二进制，与 k8s initContainer/Job 同形）
+docker run --rm --entrypoint /octopus-migrate \
+  -e OCTOPUS_ENCRYPTION_KEY=... -e OCTOPUS_DATABASE_DSN="$DSN" \
+  -v "$PWD/octopus-data:/data" octopus -env prod
+# → {"message":"migrations applied"}
+
+# 2) 再启动服务（镜像默认 ENTRYPOINT=/octopusd、CMD=-env prod）
+docker run -d -p 8080:8080 -p 9090:9090 \
+  -e OCTOPUS_ENCRYPTION_KEY=... -e OCTOPUS_DATABASE_DSN="$DSN" \
+  -v "$PWD/octopus-data:/data" octopus
+```
+
+- **必须先跑 migrate**：`octopusd` 不做自动建表/迁移。漏掉这一步时全新库会持续报
+  `SQL error`（no such table）且业务功能不可用——`/health` 只探 DB 连通性，此时仍返回 200。
+- `etc/config-prod.yaml` 缺省 DSN 落在 `/tmp`，**每个容器实例各自独立的临时目录**：不挂卷时
+  数据随容器销毁，migrate 容器与业务容器也不共享——两步流程必须用共享卷或 MySQL。
+- 持久化换 MySQL：`-e OCTOPUS_DATABASE_DRIVER=mysql`
+  `-e OCTOPUS_DATABASE_DSN='u:p@tcp(host:3306)/octopus?parseTime=true&loc=Local&charset=utf8mb4'`。
+- 镜像无 shell（distroless），入口按需覆盖：`docker run --rm --entrypoint /octopus-migrate <img> -env prod`。
+- 21 个 bot 插件在镜像内 `/plugins/bots`，启动时全量加载完成后才开始监听 HTTP（本机实测
+  25~80 秒，随机器负载波动）——readinessProbe 的 `initialDelaySeconds` 要留够。
+- 生产鉴权由网关注入 `X-Auth-*`；直连容器不带身份头时业务接口返回 401（预期行为）。
+
 ## API
 
 - 统一响应包络 `{"data":...,"error":...,"request_id":"..."}`。
