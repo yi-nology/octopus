@@ -247,10 +247,14 @@ func (a *App) ProcessJob(ctx context.Context, id uint64) error {
 	ok := sendErr == nil && res.StatusCode >= 200 && res.StatusCode < 400
 	status := domain.AttemptSuccess
 	code, msg, retryable := "", "", false
+	result := "success"
 	if !ok {
 		status = domain.AttemptFailed
 		code, msg, retryable = classify(sendErr, res)
+		result = "failure"
 	}
+	sendTotal.WithLabelValues(ch.Type, result).Inc()
+	sendDuration.WithLabelValues(ch.Type).Observe(finish.Sub(start).Seconds())
 	httpStatus := res.StatusCode
 	if aerr := a.attempts.CreateAttempt(ctx, domain.NewAttempt(j.ID, attemptNo(j), status, httpStatus, durationMS,
 		truncate(res.Body, 2048), code, msg, start, finish)); aerr != nil {

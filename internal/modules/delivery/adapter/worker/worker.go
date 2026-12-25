@@ -57,6 +57,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	dueJobs.Set(float64(len(jobs)))
 	var first error
 	for _, j := range jobs {
 		if err := ctx.Err(); err != nil {
