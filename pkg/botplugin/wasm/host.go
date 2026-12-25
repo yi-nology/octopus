@@ -6,10 +6,12 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/oekit/concurrency/async"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 
@@ -145,23 +147,55 @@ func New(ctx context.Context, dir string, opts Options) (*Host, error) {
 		_ = h.runtime.Close(ctx)
 		return nil, err
 	}
-	for _, path := range entries {
-		data, err := os.ReadFile(path)
-		if err != nil {
+	// 并行加载：每个插件要 读 6-8MB wasm + CompileModule + 每次实例化跑一遍
+	// _initialize，串行时 21 个插件在本机实测 25s+（启动期 HTTP 不监听的主因）。
+	// 有界并发（上限 GOMAXPROCS）；结果按 entries 下标归位，错误/重复 manifest
+	// 判定仍在 wg.Wait 之后按序执行——错误文案与 h.order 保持确定性。
+	type loadResult struct {
+		p   *plugin
+		err error
+	}
+	results := make([]loadResult, len(entries))
+	workers := runtime.GOMAXPROCS(0)
+	if workers > len(entries) {
+		workers = len(entries)
+	}
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for i, path := range entries {
+		i, path := i, path
+		sem <- struct{}{} // 先占槽再起 goroutine：并发数不超过缓冲容量
+		wg.Add(1)
+		async.GoSafe(func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			data, err := os.ReadFile(path)
+			if err != nil {
+				results[i] = loadResult{err: err}
+				return
+			}
+			p, err := h.loadPlugin(ctx, path, data)
+			results[i] = loadResult{p: p, err: err}
+		})
+	}
+	wg.Wait()
+
+	for i, path := range entries {
+		r := results[i]
+		if r.err != nil {
 			_ = h.Close(ctx)
-			return nil, err
+			return nil, fmt.Errorf("%s: %w", path, r.err)
 		}
-		p, err := h.loadPlugin(ctx, path, data)
-		if err != nil {
+		if r.p == nil { // async.GoSafe 已收编 panic（栈经 PanicHandler 记录）
 			_ = h.Close(ctx)
-			return nil, fmt.Errorf("%s: %w", path, err)
+			return nil, fmt.Errorf("%s: loader panicked", path)
 		}
-		if _, ok := h.plugins[p.manifest.Name]; ok {
+		if _, ok := h.plugins[r.p.manifest.Name]; ok {
 			_ = h.Close(ctx)
-			return nil, fmt.Errorf("duplicate bot manifest %q", p.manifest.Name)
+			return nil, fmt.Errorf("duplicate bot manifest %q", r.p.manifest.Name)
 		}
-		h.plugins[p.manifest.Name] = p
-		h.order = append(h.order, p.manifest.Name)
+		h.plugins[r.p.manifest.Name] = r.p
+		h.order = append(h.order, r.p.manifest.Name)
 	}
 	sort.Strings(h.order)
 	return h, nil
